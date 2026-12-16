@@ -59,7 +59,7 @@ Panels can't leave the main window. Gio supports several windows but can't set t
 
 This lists the tracks that match what was chosen, with the latest first. See [Choosing what to view](#choosing-what-to-view). Each row is one continuous track from one device, with its date, starting time, length and number of points. Many are very short, which can make them worth cleaning up.
 
-The **When was I here** button is at the top. It's highlighted while an area is chosen, and then there's an X beside it for clearing the area. Below it, Previous and Next step through the tracks. Ctrl+[ and Ctrl+] (Cmd on a Mac) do the same.
+The **When was I here** button is at the top. It's highlighted while an area is chosen, and then there's an X beside it for clearing the area. Below it, Previous and Next step to the earlier or later track. Ctrl+[ goes up the list, to the later track, and Ctrl+] goes down, to the earlier one (Cmd on a Mac).
 
 - All tracks are ticked at first. Untick one to hide it, which also protects it from editing. Nothing else in this panel hides or shows anything.
 - Click a track to select its points, or Shift-click to add them to the selection. An unticked track can't be clicked. A track is highlighted while all of its points are selected, however that was done.

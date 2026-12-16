@@ -5,6 +5,8 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"gioui.org/io/key"
 )
 
 type placed_point struct {
@@ -582,5 +584,23 @@ func TestSteppingScrollsTheVisits(t *testing.T) {
 	for row := 28; row >= 0; row-- {
 		gui.step_track(1)
 		expect_visible(row)
+	}
+}
+
+func TestTheTrackShortcutsFollowTheList(t *testing.T) {
+	tester := here_tester(t)
+	gui := tester.gui
+	gui.handle_shortcuts = true
+	tester.frame()
+	gui.select_track(1, false)
+	for _, example := range []struct {
+		name key.Name
+		want int
+	}{{"[", 0}, {"]", 1}, {"]", 2}, {"[", 1}} {
+		tester.router.Queue(key.Event{Name: example.name, Modifiers: key.ModShortcut, State: key.Press})
+		tester.frame()
+		if got := gui.selected_tracks(); !reflect.DeepEqual(got, []int{example.want}) {
+			t.Errorf("%s selected %v, want %d", example.name, got, example.want)
+		}
 	}
 }
