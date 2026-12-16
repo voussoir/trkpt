@@ -28,6 +28,16 @@ const (
 	// Gio redraws many short paths much faster than one long one.
 	points_per_path = 50
 
+	// Points closer together than this many pixels look the same when joined by
+	// a line, so only the first is drawn.
+	line_detail = 0.75
+
+	// Gio crashes if it is given too many new shapes at once, so large drawings
+	// are spread over several frames. This is the number of corners in each
+	// batch, and how many new batches to add per frame.
+	corners_per_batch = 50000
+	batches_per_frame = 4
+
 	// Tracks are prepared for an area this many times larger than the map, so
 	// that panning doesn't need them to be prepared again right away.
 	prepared_margin = 1.0
@@ -76,8 +86,12 @@ type track_layer struct {
 	// The drawing operations are kept between frames, and only moved when the
 	// map is panned. They are relative to prepared_center, which also keeps the
 	// 32-bit coordinates that Gio uses small enough to be exact.
-	operations        op.Ops
-	prepared          op.CallOp
+	operations op.Ops
+	batches    []op.CallOp
+	// How many of the batches have been given to Gio so far.
+	revealed          int
+	recorder          op.MacroOp
+	corners           int
 	is_prepared       bool
 	prepared_center   world_point
 	prepared_bounds   world_bounds
@@ -208,6 +222,10 @@ func (layer *track_layer) layout_lines(gtx layout.Context, camera *map_camera) {
 	// zoom is so low that a single preparation covers all of them.
 	primary := (first + last) / 2
 	layer.prepare(gtx, camera, primary)
+	if layer.revealed < len(layer.batches) {
+		layer.revealed = min(len(layer.batches), layer.revealed+batches_per_frame)
+		gtx.Execute(op.InvalidateCmd{})
+	}
 	for copy := first; copy <= last; copy++ {
 		x, y := camera.screen_from_world(world_point{
 			x: layer.prepared_center.x + float64(copy),
@@ -215,7 +233,9 @@ func (layer *track_layer) layout_lines(gtx layout.Context, camera *map_camera) {
 		})
 		// Whole pixels let Gio reuse the shapes it has already drawn.
 		offset := op.Offset(image.Pt(int(math.Round(x)), int(math.Round(y)))).Push(gtx.Ops)
-		layer.prepared.Add(gtx.Ops)
+		for _, batch := range layer.batches[:layer.revealed] {
+			batch.Add(gtx.Ops)
+		}
 		offset.Pop()
 	}
 }
@@ -258,7 +278,10 @@ func (layer *track_layer) prepare(gtx layout.Context, camera *map_camera, copy i
 	layer.preparation_count++
 
 	layer.operations.Reset()
-	recorder := op.Record(&layer.operations)
+	layer.batches = nil
+	layer.revealed = 0
+	layer.corners = 0
+	layer.recorder = op.Record(&layer.operations)
 	for index := range layer.tracks {
 		layer.draw_lines(&layer.tracks[index], float32(track_line_dp*camera.density))
 	}
@@ -267,7 +290,17 @@ func (layer *track_layer) prepare(gtx layout.Context, camera *map_camera, copy i
 			layer.draw_points(&layer.tracks[index], float32(track_point_dp*camera.density))
 		}
 	}
-	layer.prepared = recorder.Stop()
+	layer.batches = append(layer.batches, layer.recorder.Stop())
+}
+
+// count_corners begins a new batch once the current one is large enough.
+func (layer *track_layer) count_corners(count int) {
+	layer.corners += count
+	if layer.corners >= corners_per_batch {
+		layer.batches = append(layer.batches, layer.recorder.Stop())
+		layer.recorder = op.Record(&layer.operations)
+		layer.corners = 0
+	}
 }
 
 // relative converts a position into pixels from prepared_center.
@@ -279,29 +312,47 @@ func (layer *track_layer) relative(point world_point) f32.Point {
 }
 
 func (layer *track_layer) draw_lines(track *drawn_track, width float32) {
-	for segment, segment_start := range track.segments {
-		last := track.segment_end(segment) - 1
-		// Each piece begins at the point where the one before it ended.
-		for start := segment_start; start < last; start += points_per_path {
-			end := min(start+points_per_path, last)
-
-			bounds := empty_world_bounds()
-			for _, point := range track.points[start : end+1] {
-				bounds.include(point)
-			}
-			if !bounds.overlaps(layer.prepared_bounds) {
-				continue
-			}
-
+	var piece []f32.Point
+	bounds := empty_world_bounds()
+	finish := func() {
+		if len(piece) > 1 && bounds.overlaps(layer.prepared_bounds) {
 			var path clip.Path
 			path.Begin(&layer.operations)
-			path.MoveTo(layer.relative(track.points[start]))
-			for _, point := range track.points[start+1 : end+1] {
-				path.LineTo(layer.relative(point))
+			path.MoveTo(piece[0])
+			for _, corner := range piece[1:] {
+				path.LineTo(corner)
 			}
 			shape := clip.Stroke{Path: path.End(), Width: width}.Op()
 			paint.FillShape(&layer.operations, device_color(track.source.device_index), shape)
+			layer.count_corners(len(piece))
 		}
+	}
+
+	for segment, first := range track.segments {
+		last := track.segment_end(segment) - 1
+		piece = append(piece[:0], layer.relative(track.points[first]))
+		bounds = empty_world_bounds()
+		bounds.include(track.points[first])
+		for index := first + 1; index <= last; index++ {
+			point := track.points[index]
+			corner := layer.relative(point)
+			previous := piece[len(piece)-1]
+			is_close := math.Abs(float64(corner.X-previous.X)) < line_detail &&
+				math.Abs(float64(corner.Y-previous.Y)) < line_detail
+			if is_close && index < last {
+				continue
+			}
+			piece = append(piece, corner)
+			bounds.include(point)
+			if len(piece) > points_per_path {
+				finish()
+				// Each piece begins where the one before it ended.
+				piece = append(piece[:0], corner)
+				bounds = empty_world_bounds()
+				bounds.include(point)
+			}
+		}
+		finish()
 	}
 }
 
@@ -314,11 +365,13 @@ func (layer *track_layer) draw_points(track *drawn_track, radius float32) {
 		corners[index] = f32.Pt(radius*float32(math.Cos(angle)), radius*float32(math.Sin(angle)))
 	}
 
+	drawn := make(map[image.Point]bool)
 	var path clip.Path
 	count := 0
 	finish := func() {
 		if count > 0 {
 			paint.FillShape(&layer.operations, device_color(track.source.device_index), clip.Outline{Path: path.End()}.Op())
+			layer.count_corners(count * len(corners))
 			count = 0
 		}
 	}
@@ -327,11 +380,17 @@ func (layer *track_layer) draw_points(track *drawn_track, radius float32) {
 			point.y < layer.prepared_bounds.min.y || point.y > layer.prepared_bounds.max.y {
 			continue
 		}
+		center := layer.relative(point)
+		// A cloud can have many points on the same pixel.
+		pixel := image.Pt(int(math.Round(float64(center.X))), int(math.Round(float64(center.Y))))
+		if drawn[pixel] {
+			continue
+		}
+		drawn[pixel] = true
 		if count == 0 {
 			path = clip.Path{}
 			path.Begin(&layer.operations)
 		}
-		center := layer.relative(point)
 		path.MoveTo(center.Add(corners[0]))
 		for _, corner := range corners[1:] {
 			path.LineTo(center.Add(corner))
