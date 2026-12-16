@@ -10,7 +10,7 @@ type shown_state struct {
 	// Nil unless "When was I here" was being used.
 	area          *area
 	before_search time_range
-	hidden        []hidden_track
+	hidden        []track_span
 	center        world_point
 	zoom          float64
 }
@@ -32,7 +32,7 @@ func (gui *editor) current_state() shown_state {
 		times:         gui.times,
 		area:          gui.current.area,
 		before_search: gui.before_search,
-		hidden:        gui.found.hidden_tracks(),
+		hidden:        gui.found.hidden_spans(),
 		center:        gui.view.camera.center,
 		zoom:          gui.view.camera.zoom,
 	}
@@ -129,6 +129,7 @@ func (gui *editor) begin_loading() {
 	gui.problem = ""
 	gui.wanted = nil
 	gui.restoring = nil
+	gui.growing = nil
 	gui.is_loading_times = false
 }
 

@@ -264,6 +264,24 @@ func (snapshot density_snapshot) times(hidden map[string]bool) (times time_range
 	return times, found
 }
 
+// count_between is approximate, because it includes the whole of each bucket.
+func (snapshot density_snapshot) count_between(times time_range, hidden map[string]bool) int {
+	total := 0
+	for device, counts := range snapshot.counts {
+		if hidden[snapshot.device_ids[device]] {
+			continue
+		}
+		first := sort.Search(len(counts), func(index int) bool { return (counts[index].number+1)*density_bucket > times.start })
+		for _, count := range counts[first:] {
+			if count.number*density_bucket >= times.end {
+				break
+			}
+			total += int(count.count)
+		}
+	}
+	return total
+}
+
 // A day_summary is one row in the list of days.
 type day_summary struct {
 	day   day

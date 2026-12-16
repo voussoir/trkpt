@@ -142,7 +142,15 @@ If nothing is found, the list is simply empty, and the range of times stays the 
 
 The area is outlined and stays fixed while you pan. It only changes when you press **When was I here** again.
 
-**Clearing the area.** There's an X beside the button, and another on the top right corner of the outline. If that corner is out of view, the X stays at the edge of the map for as long as some of the outline can be seen. Both show everything within the range of times again, without moving the map. If the range is still the one that was found by the search, it goes back to the one from before. Otherwise, a place that's visited often would load almost the whole database. In a test database, the ranges found at 6 of 7 homepoints contained 77 to 100% of all the points.
+**Clearing the area.** There's an X beside the button, and another on the top right corner of the outline. If that corner is out of view, the X stays at the edge of the map for as long as some of the outline can be seen. Both show everything again, wherever it is, without moving the map. The range of times becomes:
+
+1. The one that's showing, if it was changed since the search, such as by choosing a day.
+2. Otherwise, the whole days of whatever is selected, from the first until the last.
+3. Otherwise, the one from before the search.
+
+The range from the search itself isn't kept, because a place that's visited often would load almost the whole database. In a test database, the ranges found at 6 of 7 homepoints contained 77 to 100% of all the points. For the same reason, if the selected days are far enough apart to have over a million points between them, only the day of the track that was clicked last is shown.
+
+While an area is chosen, clicking a track only selects the part inside the area. Once the area is cleared, the rest of it is selected too, as far as it's within the range. Points that were selected by themselves stay as they are.
 
 ### Going back
 

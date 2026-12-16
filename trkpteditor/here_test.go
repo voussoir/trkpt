@@ -344,7 +344,6 @@ func TestClearingTheAreaFromTheMap(t *testing.T) {
 	// It works with any tool, and the map underneath doesn't notice.
 	camera.center = world_from_lat_lon(40, 10)
 	gui.set_tool(tool_rectangle)
-	gui.select_track(2, false)
 	tester.frame()
 	tester.frame()
 	before := gui.view.camera
@@ -360,6 +359,91 @@ func TestClearingTheAreaFromTheMap(t *testing.T) {
 	tester.press_back(t)
 	if !gui.is_every_day_here() {
 		t.Error("it can't be gone back from")
+	}
+}
+
+func TestClearingTheAreaKeepsTheSelection(t *testing.T) {
+	first := (day{2026, time.December, 1}).times(time.UTC)
+	tester := here_tester(t)
+	gui := tester.gui
+	camera := gui.view.camera
+	tester.click_track(2)
+	if gui.selection.count(false) != 2 {
+		t.Fatalf("%d points are selected", gui.selection.count(false))
+	}
+	tester.click_clear_area()
+	tester.wait(t)
+	expect_shown(t, gui, 4, 0)
+	if gui.times != first || gui.is_here() || gui.view.camera != camera {
+		t.Errorf("showing %s, or the map moved", describe_shown(gui))
+	}
+	// The whole track is selected, including the parts outside the area.
+	if got := gui.selected_tracks(); gui.selection.count(false) != 4 || !reflect.DeepEqual(got, []int{0}) || gui.found.latest != 0 {
+		t.Errorf("%d points and the tracks %v are selected", gui.selection.count(false), got)
+	}
+	tester.press_back(t)
+	if got := gui.selected_tracks(); !gui.is_every_day_here() || !reflect.DeepEqual(got, []int{2}) {
+		t.Errorf("after going back, the tracks %v are selected", got)
+	}
+
+	// Single points stay as they are.
+	tester.select_times(t, "phone", december(1, 9, 4))
+	gui.clear_area()
+	tester.wait(t)
+	if point, ok := gui.selection.only_point(); gui.times != first || !ok || point.time != december(1, 9, 4).UnixMilli() {
+		t.Errorf("showing %s, with %v selected", describe_shown(gui), gui.selection.points)
+	}
+	tester.press_back(t)
+
+	// Growing also happens after choosing a day.
+	gui.show_day(day{2026, time.December, 1})
+	gui.select_track(2, false)
+	gui.clear_area()
+	tester.wait(t)
+	if gui.times != first || gui.selection.count(false) != 4 {
+		t.Errorf("showing %s, with %d points selected", describe_shown(gui), gui.selection.count(false))
+	}
+	tester.press_back(t)
+
+	// Selecting something else while it loads is respected.
+	gui.select_track(2, false)
+	gui.clear_area()
+	gui.deselect()
+	tester.wait(t)
+	if len(gui.selection.points) != 0 {
+		t.Errorf("%v are selected again", gui.selection.points)
+	}
+}
+
+func TestClearingTheAreaWithSeveralDaysSelected(t *testing.T) {
+	tester := here_tester(t)
+	gui := tester.gui
+	first, last := day{2026, time.December, 1}.times(time.UTC), day{2026, time.December, 5}.times(time.UTC)
+	gui.select_track(1, false)
+	gui.select_track(2, true)
+	for _, example := range []struct {
+		limit  int
+		latest int
+		want   time_range
+	}{
+		// There are 8 points from the first day until the last.
+		{8, 2, time_range{first.start, last.end}},
+		{7, 2, first},
+		{7, 1, last},
+		// Without a track that was clicked, the latest selected point decides.
+		{7, -1, last},
+	} {
+		gui.found.latest = example.latest
+		if got := gui.days_of_selection(example.limit); got != example.want {
+			t.Errorf("a limit of %d with track %d shows %s", example.limit, example.latest, describe_times(got, time.UTC))
+		}
+	}
+	gui.clear_area()
+	tester.wait(t)
+	// One point of the 5th, and everything from the 1st.
+	expect_shown(t, gui, 6, 2)
+	if gui.selection.count(false) != 5 || len(gui.selected_tracks()) != 2 {
+		t.Errorf("%d points and the tracks %v are selected", gui.selection.count(false), gui.selected_tracks())
 	}
 }
 

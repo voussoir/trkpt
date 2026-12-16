@@ -57,6 +57,7 @@ func TestGoingBack(t *testing.T) {
 	expect_shown(t, gui, 2, 2)
 
 	// Clearing the area still goes back to the day from before the search.
+	gui.deselect()
 	gui.clear_area()
 	tester.wait(t)
 	if want := (day{2026, time.December, 5}).times(time.UTC); gui.times != want {

@@ -16,6 +16,10 @@ import (
 const (
 	track_row_dp    = 44
 	track_header_dp = 32
+
+	// Clearing the area won't show more points than this only because tracks that are
+	// far apart were selected.
+	selected_days_limit = 1_000_000
 )
 
 // A tracks_panel lists the tracks that match the time, the area and the devices that
@@ -36,36 +40,41 @@ type tracks_panel struct {
 	none_button  widget.Clickable
 }
 
-// A hidden_track is how an unticked track is recognized after loading again.
-type hidden_track struct {
+// A track_span is how a track is recognized after loading again.
+type track_span struct {
 	device_id string
 	times     time_range
 }
 
-func (panel *tracks_panel) hidden_tracks() []hidden_track {
-	var hidden []hidden_track
+func (value *found_track) span() track_span {
+	return track_span{value.device_id, value.times()}
+}
+
+func (span track_span) overlaps(other track_span) bool {
+	return span.device_id == other.device_id &&
+		span.times.start < other.times.end && other.times.start < span.times.end
+}
+
+func (panel *tracks_panel) hidden_spans() []track_span {
+	var hidden []track_span
 	for index := range panel.tracks {
 		if value := &panel.tracks[index]; value.is_hidden {
-			hidden = append(hidden, hidden_track{value.device_id, value.times()})
+			hidden = append(hidden, value.span())
 		}
 	}
 	return hidden
 }
 
 // hide unticks the tracks that overlap with ones that were unticked before.
-func (panel *tracks_panel) hide(hidden []hidden_track) {
+func (panel *tracks_panel) hide(hidden []track_span) {
 	for index := range panel.tracks {
 		value := &panel.tracks[index]
-		value.is_hidden = slices.ContainsFunc(hidden, func(other hidden_track) bool {
-			times := value.times()
-			return other.device_id == value.device_id &&
-				other.times.start < times.end && times.start < other.times.end
-		})
+		value.is_hidden = slices.ContainsFunc(hidden, value.span().overlaps)
 	}
 }
 
 // list_tracks must be called whenever gui.current changes.
-func (gui *editor) list_tracks(hidden []hidden_track) {
+func (gui *editor) list_tracks(hidden []track_span) {
 	list := gui.found.list
 	if gui.current.should_fit || gui.is_here() {
 		list.Position = layout.Position{}
@@ -108,9 +117,12 @@ func (gui *editor) is_every_day_here() bool {
 	return gui.is_here() && gui.times == gui.current.times
 }
 
-// clear_area shows everything within the range of times again. If the range came from
-// the search, this goes back to the one from before. Otherwise it could be almost the
-// whole database. The map stays where it is.
+// clear_area shows everything within the range of times again, wherever it is. The map
+// stays where it is.
+//
+// If the range is still the one from the search, it could be almost the whole database.
+// Instead, this shows the whole days of whatever is selected, or else goes back to the
+// range from before the search.
 func (gui *editor) clear_area() {
 	if !gui.is_here() {
 		return
@@ -118,11 +130,93 @@ func (gui *editor) clear_area() {
 	times := gui.times
 	if gui.is_every_day_here() {
 		times = gui.before_search
+		if len(gui.selection.points) > 0 {
+			times = gui.days_of_selection(selected_days_limit)
+		}
 	}
+	// Only the parts inside the area are selected so far.
+	growing := &growing_tracks{latest: -1}
+	for index := range gui.found.tracks {
+		if value := &gui.found.tracks[index]; value.is_selected {
+			if index == gui.found.latest {
+				growing.latest = len(growing.spans)
+			}
+			growing.spans = append(growing.spans, value.span())
+		}
+	}
+
 	gui.remember()
 	before := gui.times
 	gui.load_times(times, false)
 	gui.show_on_timeline(times, before)
+	gui.growing = growing
+}
+
+// days_of_selection is from the first day that has something selected until the last.
+// If that has more points than the limit, it is only the day of the track that was clicked last.
+func (gui *editor) days_of_selection(limit int) time_range {
+	days := func(first int64, last int64) time_range {
+		return time_range{
+			start: day_from_milliseconds(first, gui.location).times(gui.location).start,
+			end:   day_from_milliseconds(last, gui.location).times(gui.location).end,
+		}
+	}
+	first, last := gui.selection.times()
+	times := days(first, last)
+	if times == days(last, last) {
+		return times
+	}
+	snapshot := gui.density.snapshot()
+	if !snapshot.loading && snapshot.count_between(times, gui.hidden_devices()) <= limit {
+		return times
+	}
+	if latest := gui.found.latest; latest >= 0 && gui.found.tracks[latest].is_selected {
+		return days(gui.found.tracks[latest].start_time, gui.found.tracks[latest].end_time)
+	}
+	return days(last, last)
+}
+
+// growing_tracks are the ones that were selected when the area was cleared. Once
+// everything around them has loaded, the rest of each is selected too.
+type growing_tracks struct {
+	spans []track_span
+	// The position of the one that was clicked last, or -1.
+	latest int
+}
+
+func (gui *editor) grow_selection(growing *growing_tracks) {
+	chosen := make(map[int64]bool)
+	show := -1
+	for index := range gui.found.tracks {
+		value := &gui.found.tracks[index]
+		span := slices.IndexFunc(growing.spans, value.span().overlaps)
+		if span < 0 || value.is_hidden {
+			continue
+		}
+		points, is_erased := gui.found_points(value)
+		is_still_selected := slices.ContainsFunc(points, func(point trkpt) bool {
+			_, ok := gui.selection.points[point.id]
+			return ok
+		})
+		if !is_still_selected {
+			// Something else was selected while this was loading.
+			continue
+		}
+		for _, point := range points {
+			chosen[point.id] = is_erased
+		}
+		if show < 0 || span == growing.latest {
+			show = index
+		}
+	}
+	if len(chosen) == 0 {
+		return
+	}
+	gui.select_points(chosen, true)
+	gui.found.latest = show
+	if row := slices.Index(gui.found.rows, show); row >= 0 {
+		gui.found.list.show_row(row)
+	}
 }
 
 // visible_points returns the points of one of gui.current's tracks that belong to

@@ -124,6 +124,8 @@ type editor struct {
 	// What can be gone back to, with the latest at the end.
 	history   []shown_state
 	restoring *restored_state
+	// Tracks that should be selected completely once they have loaded.
+	growing *growing_tracks
 	// Whether the loader is reading a range of times, which clears the area.
 	is_loading_times bool
 
@@ -248,6 +250,7 @@ func (gui *editor) load_times(times time_range, should_fit bool) {
 	gui.problem = ""
 	gui.times = times
 	gui.restoring = nil
+	gui.growing = nil
 	gui.wanted = &wanted_times{times: times, should_fit: should_fit}
 	gui.refresh_shown()
 }
@@ -348,6 +351,7 @@ func (gui *editor) handle_result(result *load_result) {
 	gui.restoring = nil
 	gui.is_loading_times = false
 	if result.err != nil {
+		gui.growing = nil
 		if restoring != nil && restoring.is_going_back {
 			// So that it can be tried again.
 			gui.history = append(gui.history, restoring.shown_state)
@@ -379,9 +383,9 @@ func (gui *editor) handle_result(result *load_result) {
 	was_changed := !is_new && result.view.fingerprint != gui.fingerprint
 	gui.fingerprint = result.view.fingerprint
 	// The same search, or another range of times, keeps what was unticked.
-	var hidden []hidden_track
+	var hidden []track_span
 	if !is_new && is_same_area(gui.current.area, result.view.area) {
-		hidden = gui.found.hidden_tracks()
+		hidden = gui.found.hidden_spans()
 	}
 	gui.current = result.view
 	if is_new {
@@ -415,6 +419,10 @@ func (gui *editor) handle_result(result *load_result) {
 		}
 	}
 	gui.refresh_shown()
+	if growing := gui.growing; growing != nil && gui.wanted == nil {
+		gui.growing = nil
+		gui.grow_selection(growing)
+	}
 	if result.view.should_fit {
 		gui.view.fit_requested = true
 		if is_new {
