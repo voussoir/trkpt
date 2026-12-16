@@ -13,6 +13,19 @@ import (
 // toolbar.
 const test_panels_top = toolbar_height_dp
 
+// new_panels_tester uses a simpler arrangement than the real one.
+func new_panels_tester(t *testing.T) *editor_tester {
+	tester := new_editor_tester(t)
+	tester.gui.panels.left.Groups = []*dock_group{
+		{Panels: []panel_id{panel_devices}, Active: panel_devices, Weight: 0.3},
+		{Panels: []panel_id{panel_days}, Active: panel_days, Weight: 0.7},
+	}
+	tester.gui.panels.right.Groups = nil
+	tester.frame()
+	tester.frame()
+	return tester
+}
+
 func dock_layout(side dock) [][]panel_id {
 	var groups [][]panel_id
 	for _, group := range side.Groups {
@@ -29,7 +42,7 @@ func expect_dock(t *testing.T, name string, side dock, want ...[]panel_id) {
 }
 
 func TestDraggingAPanelOutMakesItFloat(t *testing.T) {
-	tester := new_editor_tester(t)
+	tester := new_panels_tester(t)
 	panels := tester.gui.panels
 	tester.drag(f32.Pt(60, test_panels_top+14), f32.Pt(80, test_panels_top+20), f32.Pt(500, 300))
 
@@ -52,7 +65,7 @@ func TestDraggingAPanelOutMakesItFloat(t *testing.T) {
 }
 
 func TestASmallMovementDoesNotUndock(t *testing.T) {
-	tester := new_editor_tester(t)
+	tester := new_panels_tester(t)
 	tester.drag(f32.Pt(60, test_panels_top+14), f32.Pt(62, test_panels_top+16))
 	if len(tester.gui.panels.floating) != 0 {
 		t.Error("a click made the panel float")
@@ -72,7 +85,7 @@ func TestDocking(t *testing.T) {
 		{"above", f32.Pt(100, test_panels_top+100), [][]panel_id{{panel_devices}, {panel_days}}, nil},
 		{"below", f32.Pt(100, 560), [][]panel_id{{panel_days}, {panel_devices}}, nil},
 	} {
-		tester := new_editor_tester(t)
+		tester := new_panels_tester(t)
 		tester.drag(f32.Pt(60, test_panels_top+14), middle, example.drop)
 		if len(tester.gui.panels.floating) != 0 {
 			t.Errorf("%s: the panel is still floating", example.name)
@@ -87,7 +100,7 @@ func TestDocking(t *testing.T) {
 }
 
 func TestClosingAndReopeningAPanel(t *testing.T) {
-	tester := new_editor_tester(t)
+	tester := new_panels_tester(t)
 	tester.click(250-panel_title_dp/2, test_panels_top+panel_title_dp/2)
 	if tester.gui.panels.is_open(panel_devices) || tester.checked[menu_devices] {
 		t.Fatal("the X did not close the panel")
@@ -101,7 +114,7 @@ func TestClosingAndReopeningAPanel(t *testing.T) {
 }
 
 func TestHidePanelsGivesTheMapTheWindow(t *testing.T) {
-	tester := new_editor_tester(t)
+	tester := new_panels_tester(t)
 	if width := tester.gui.view.camera.width; width != 750 {
 		t.Errorf("the map is %v wide, want 750", width)
 	}
@@ -118,7 +131,7 @@ func TestHidePanelsGivesTheMapTheWindow(t *testing.T) {
 }
 
 func TestFloatingPanelsBlockTheMap(t *testing.T) {
-	tester := new_editor_tester(t)
+	tester := new_panels_tester(t)
 	tester.drag(f32.Pt(60, test_panels_top+14), f32.Pt(500, 300))
 	camera := tester.gui.view.camera
 
@@ -141,7 +154,7 @@ func TestFloatingPanelsBlockTheMap(t *testing.T) {
 }
 
 func TestResizingPanels(t *testing.T) {
-	tester := new_editor_tester(t)
+	tester := new_panels_tester(t)
 	panels := tester.gui.panels
 	tester.drag(f32.Pt(249, 400), f32.Pt(300, 400))
 	if !close_to(float64(panels.left.Width), 300, 2) {
@@ -156,7 +169,7 @@ func TestResizingPanels(t *testing.T) {
 }
 
 func TestPanelsStayInsideASmallerWindow(t *testing.T) {
-	tester := new_editor_tester(t)
+	tester := new_panels_tester(t)
 	tester.drag(f32.Pt(60, test_panels_top+14), f32.Pt(500, 300), f32.Pt(900, 500))
 	panels := tester.gui.panels
 	panels.size = image.Pt(400, 300)

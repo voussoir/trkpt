@@ -55,11 +55,13 @@ func TestTracksCrossThe180thMeridianDirectly(t *testing.T) {
 
 func layout_tracks(layer *track_layer, camera *map_camera) {
 	var operations op.Ops
-	layer.layout(layout.Context{
+	gtx := layout.Context{
 		Ops:         &operations,
 		Metric:      unit.Metric{PxPerDp: float32(camera.density), PxPerSp: float32(camera.density)},
 		Constraints: layout.Exact(image.Pt(int(camera.width), int(camera.height))),
-	}, camera)
+	}
+	layer.layout_lines(gtx, camera)
+	layer.layout_markers(gtx, camera)
 }
 
 func TestPanningReusesTheDrawing(t *testing.T) {

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"path/filepath"
+	"sort"
 	"sync"
 	"time"
 )
@@ -171,9 +172,22 @@ func read_day_of(
 // open_area is "When was I here". It loads every point in an area.
 func (source *loader) open_area(path string, bounds area) {
 	source.start(path, func(ctx context.Context, connection *sql.DB, view *loaded_view) error {
-		points, err := select_trkpts_in_area(ctx, connection, bounds, default_max_accuracy)
-		if err != nil {
-			return err
+		var points []trkpt
+		parts := bounds.split()
+		for _, part := range parts {
+			found, err := select_trkpts_in_area(ctx, connection, part, default_max_accuracy)
+			if err != nil {
+				return err
+			}
+			points = append(points, found...)
+		}
+		if len(parts) > 1 {
+			sort.SliceStable(points, func(a int, b int) bool {
+				if points[a].device_id != points[b].device_id {
+					return points[a].device_id < points[b].device_id
+				}
+				return points[a].time < points[b].time
+			})
 		}
 		view.area = &bounds
 		view.tracks = split_by_device(points, view.device_ids)
@@ -271,6 +285,17 @@ func (source *loader) close() {
 	if source.cancel != nil {
 		source.cancel()
 	}
+}
+
+// abandon stops loading without reporting a result.
+func (source *loader) abandon() {
+	source.mutex.Lock()
+	defer source.mutex.Unlock()
+	if source.cancel != nil {
+		source.cancel()
+	}
+	source.loading = false
+	source.result = nil
 }
 
 func (source *loader) is_loading() bool {

@@ -16,6 +16,33 @@ import (
 // trkpt itself is responsible for upgrading older databases.
 const required_schema_version = 3
 
+// split returns areas that are within the usual range of longitudes. The map can
+// show an area that crosses the 180th meridian, which is two areas in the
+// database.
+func (bounds area) split() []area {
+	if bounds.east-bounds.west >= 360 {
+		bounds.west, bounds.east = -180, 180
+		return []area{bounds}
+	}
+	if bounds.west >= -180 && bounds.east <= 180 {
+		return []area{bounds}
+	}
+	if bounds.west < -180 {
+		bounds.west += 360
+		bounds.east += 360
+	}
+	if bounds.west >= 180 {
+		bounds.west -= 360
+		bounds.east -= 360
+		return []area{bounds}
+	}
+	first, second := bounds, bounds
+	first.east = 180
+	second.west = -180
+	second.east = bounds.east - 360
+	return []area{first, second}
+}
+
 // default_max_accuracy matches DEFAULT_MAX_ACCURACY in trkpt's Keys.kt. Points
 // with a larger accuracy radius than this are not shown.
 const default_max_accuracy = 30.0

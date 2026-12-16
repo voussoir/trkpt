@@ -73,7 +73,7 @@ func (gui *editor) click_day(clicked day, extend bool) {
 	if last.before(first) {
 		first, last = last, first
 	}
-	gui.show_times(time_range{
+	gui.load_times(time_range{
 		start: first.times(gui.location).start,
 		end:   last.times(gui.location).end,
 	}, true)

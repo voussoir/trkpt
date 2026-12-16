@@ -3,8 +3,12 @@ package main
 import (
 	"errors"
 	"image"
+	"math"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"time"
+	"unicode"
 
 	"gioui.org/io/key"
 	"gioui.org/layout"
@@ -16,6 +20,7 @@ import (
 const (
 	toolbar_height_dp = 36
 	ui_wide_gap_dp    = 14
+	go_to_width_dp    = 200
 )
 
 // A device_layer is how one device is shown, like a layer in a drawing program.
@@ -57,15 +62,25 @@ type editor struct {
 	devices []*device_layer
 	// The tracks on the map, after leaving out everything that is hidden.
 	shown []device_track
+	// The statistics of each of those tracks.
+	stats []track_stats
 
 	previous_button widget.Clickable
 	next_button     widget.Clickable
 
 	device_list widget.List
 	days        days_panel
+	visits      visits_panel
+	homepoints  homepoints_panel
+	details     details_panel
 	timeline    timeline
-	zones       zones_panel
-	zone_button widget.Clickable
+
+	here_button widget.Clickable
+	go_to_field widget.Editor
+	// Text that couldn't be read as coordinates.
+	go_to_problem bool
+	zones         zones_panel
+	zone_button   widget.Clickable
 }
 
 type wanted_times struct {
@@ -88,13 +103,20 @@ func new_editor(view *map_view, source *loader, density *density_index, shaper *
 		set_menu_checked: func(menu_action, bool) {},
 		location:         time.Local,
 	}
+	gui.visits.alone = -1
+	gui.go_to_field.SingleLine = true
+	gui.go_to_field.Submit = true
 	gui.add_panels()
+	view.on_click = gui.click_map
 	return gui
 }
 
 func (gui *editor) add_panels() {
 	gui.panels.add(panel_devices, "Devices", 240, 200, gui.layout_devices_panel)
 	gui.panels.add(panel_days, "Days", 240, 320, gui.layout_days_panel)
+	gui.panels.add(panel_visits, "Visits", 260, 360, gui.layout_visits_panel)
+	gui.panels.add(panel_homepoints, "Homepoints", 260, 260, gui.layout_homepoints_panel)
+	gui.panels.add(panel_details, "Details", 260, 320, gui.layout_details_panel)
 	gui.panels.add(panel_time_zone, "Time zone", 320, 360, gui.layout_zones_panel)
 	gui.reset_panels()
 }
@@ -104,9 +126,11 @@ func (gui *editor) reset_panels() {
 	gui.panels.floating = nil
 	gui.panels.left = dock{Width: 250, Groups: []*dock_group{
 		{Panels: []panel_id{panel_devices}, Active: panel_devices, Weight: 0.3},
-		{Panels: []panel_id{panel_days}, Active: panel_days, Weight: 0.7},
+		{Panels: []panel_id{panel_days, panel_visits, panel_homepoints}, Active: panel_days, Weight: 0.7},
 	}}
-	gui.panels.right = dock{Width: 250}
+	gui.panels.right = dock{Width: 250, Groups: []*dock_group{
+		{Panels: []panel_id{panel_details}, Active: panel_details, Weight: 1},
+	}}
 	// This only opens from the button on the timeline.
 	zone_state := &gui.panels.panels[panel_time_zone].state
 	zone_state.IsOpen = false
@@ -120,9 +144,26 @@ func (gui *editor) open(path string) {
 	gui.source.open_latest(path, gui.location)
 }
 
-// show_times changes the range of times that is showing. This can be called for
-// every movement of the mouse. Only the latest range is loaded.
+// show_times changes the range of times that is showing. For "When was I here", it
+// narrows down the points that were found. This can be called for every movement
+// of the mouse.
 func (gui *editor) show_times(times time_range, should_fit bool) {
+	if !gui.is_here() {
+		gui.load_times(times, should_fit)
+		return
+	}
+	if times.end <= times.start {
+		return
+	}
+	gui.problem = ""
+	gui.times = times
+	gui.refresh_shown()
+	gui.view.fit_requested = should_fit
+}
+
+// load_times shows every point in a range of times, wherever they are. Only the
+// latest range is loaded.
+func (gui *editor) load_times(times time_range, should_fit bool) {
 	if gui.current == nil || times.end <= times.start {
 		return
 	}
@@ -133,7 +174,7 @@ func (gui *editor) show_times(times time_range, should_fit bool) {
 }
 
 func (gui *editor) show_day(chosen day) {
-	gui.show_times(chosen.times(gui.location), true)
+	gui.load_times(chosen.times(gui.location), true)
 }
 
 func (gui *editor) show_previous_day() {
@@ -176,17 +217,29 @@ func (gui *editor) handle_result(result *load_result) {
 		return
 	}
 
+	if result.view.area != nil && len(result.view.tracks) == 0 {
+		gui.problem = "There are no points in this area."
+		return
+	}
+
 	was_shown := gui.times
 	is_new := gui.current == nil || gui.current.path != result.view.path
 	gui.current = result.view
 	if is_new {
 		gui.devices = nil
+		gui.visits = visits_panel{alone: -1}
+		gui.deselect()
 		gui.density.start(result.view.path)
 		gui.set_title(filepath.Base(result.view.path) + " - " + program_name)
 	}
 	gui.update_devices(result.view.device_ids)
 	if gui.wanted == nil {
 		gui.times = result.view.times
+	}
+	gui.view.homepoints = result.view.homepoints
+	if result.view.area != nil {
+		gui.receive_visits(result.view)
+		gui.timeline.show(gui.times)
 	}
 	gui.refresh_shown()
 	if result.view.should_fit {
@@ -220,19 +273,57 @@ func (gui *editor) update_devices(device_ids []string) {
 // visible.
 func (gui *editor) refresh_shown() {
 	gui.shown = nil
+	gui.stats = nil
+	gui.view.searched_area = nil
 	if gui.current != nil {
-		for _, track := range gui.current.tracks {
+		gui.view.searched_area = gui.current.area
+		for index, track := range gui.current.tracks {
 			if !gui.devices[track.device_index].is_visible {
 				continue
+			}
+			if gui.is_here() {
+				track.points = gui.visits.visible_points(index, track.points)
 			}
 			track.points = filter_times(track.points, gui.times)
 			if len(track.points) > 0 {
 				gui.shown = append(gui.shown, track)
+				gui.stats = append(gui.stats, measure_track(track.points))
 			}
 		}
 	}
 	gui.view.tracks.set_tracks(gui.shown)
+	if selected := gui.view.selected_point; selected != nil && !gui.is_shown(*selected) {
+		gui.view.selected_point = nil
+	}
 }
+
+func (gui *editor) is_shown(point trkpt) bool {
+	for _, track := range gui.shown {
+		if track.device_id == point.device_id {
+			found := filter_times(track.points, time_range{start: point.time, end: point.time + 1})
+			return len(found) > 0
+		}
+	}
+	return false
+}
+
+// click_map selects whatever is under the mouse.
+func (gui *editor) click_map(x float64, y float64) {
+	camera := &gui.view.camera
+	gui.deselect()
+	if camera.zoom >= point_zoom {
+		if point, ok := gui.view.tracks.find_point(camera, x, y, point_click_dp*camera.density); ok {
+			gui.view.selected_point = &point
+			return
+		}
+	}
+	if home, ok := gui.view.find_homepoint(x, y, home_click_dp*camera.density); ok {
+		gui.select_homepoint(home)
+	}
+}
+
+// settings_changed is called when there is something new to remember.
+func (gui *editor) settings_changed() {}
 
 func (gui *editor) layout(gtx layout.Context) layout.Dimensions {
 	gui.handle_loading()
@@ -256,6 +347,7 @@ func (gui *editor) update_menu() {
 	gui.set_menu_enabled(menu_fit_track, len(gui.shown) > 0)
 	gui.set_menu_enabled(menu_previous_day, gui.current != nil)
 	gui.set_menu_enabled(menu_next_day, gui.current != nil)
+	gui.set_menu_enabled(menu_when_was_i_here, gui.current != nil)
 	for action, id := range menu_panels {
 		gui.set_menu_checked(action, gui.panels.is_open(id))
 	}
@@ -288,6 +380,8 @@ func (gui *editor) handle_menu(action menu_action) {
 		gui.show_previous_day()
 	case menu_next_day:
 		gui.show_next_day()
+	case menu_when_was_i_here:
+		gui.when_was_i_here()
 	case menu_timeline:
 		if gui.panels.is_hidden {
 			gui.panels.is_hidden = false
@@ -334,6 +428,21 @@ func (gui *editor) handle_toolbar(gtx layout.Context) {
 	for gui.next_button.Clicked(gtx) {
 		gui.show_next_day()
 	}
+	for gui.here_button.Clicked(gtx) {
+		gui.when_was_i_here()
+	}
+	for {
+		received, ok := gui.go_to_field.Update(gtx)
+		if !ok {
+			break
+		}
+		switch received.(type) {
+		case widget.ChangeEvent:
+			gui.go_to_problem = false
+		case widget.SubmitEvent:
+			gui.submit_go_to()
+		}
+	}
 	for gui.zone_button.Clicked(gtx) {
 		if gui.panels.is_visible(panel_time_zone) {
 			gui.panels.hide(panel_time_zone)
@@ -363,12 +472,23 @@ func (gui *editor) layout_toolbar(gtx layout.Context) layout.Dimensions {
 			return gui.kit.button(gtx, &gui.next_button, button_look{icon: "next", is_disabled: !gui.current.has_next})
 		})
 		add_gap(ui_gap_dp)
+		add(func(gtx layout.Context) layout.Dimensions {
+			return gui.kit.button(gtx, &gui.here_button, button_look{
+				icon: "when_was_i_here", label: "When was I here", is_selected: gui.is_here(),
+			})
+		})
+		add_gap(ui_wide_gap_dp)
 		add(gui.kit.label_widget(gui.describe_view(), theme.text))
 		add_gap(ui_wide_gap_dp)
 	} else {
 		add_gap(ui_padding_dp)
 	}
 	children = append(children, layout.Flexed(1, gui.layout_status))
+	add(func(gtx layout.Context) layout.Dimensions {
+		gtx.Constraints = layout.Exact(image.Pt(gtx.Dp(go_to_width_dp), size.Y-2*gtx.Dp(5)))
+		return gui.kit.text_field(gtx, &gui.go_to_field, "Go to latitude, longitude", gui.go_to_problem)
+	})
+	add_gap(ui_padding_dp)
 
 	gtx.Constraints.Min = image.Pt(size.X, size.Y-one_dp(gtx))
 	gtx.Constraints.Max = gtx.Constraints.Min
@@ -378,7 +498,11 @@ func (gui *editor) layout_toolbar(gtx layout.Context) layout.Dimensions {
 
 // describe_view says what is showing, such as a day or a range of times.
 func (gui *editor) describe_view() string {
-	return describe_times(gui.times, gui.location)
+	description := describe_times(gui.times, gui.location)
+	if gui.is_here() {
+		return "Here, " + description
+	}
+	return description
 }
 
 func (gui *editor) layout_status(gtx layout.Context) layout.Dimensions {
@@ -396,4 +520,30 @@ func (gui *editor) layout_status(gtx layout.Context) layout.Dimensions {
 		message = "There are no points in this range."
 	}
 	return gui.kit.label(gtx, message, value)
+}
+
+func (gui *editor) submit_go_to() {
+	lat, lon, ok := parse_coordinates(gui.go_to_field.Text())
+	gui.go_to_problem = !ok
+	if ok {
+		gui.view.camera.go_to(lat, lon)
+	}
+}
+
+// parse_coordinates accepts a latitude and longitude separated by a comma, a
+// slash or a space.
+func parse_coordinates(text string) (lat float64, lon float64, ok bool) {
+	parts := strings.FieldsFunc(text, func(character rune) bool {
+		return character == ',' || character == '/' || unicode.IsSpace(character)
+	})
+	if len(parts) != 2 {
+		return 0, 0, false
+	}
+	lat, lat_error := strconv.ParseFloat(parts[0], 64)
+	lon, lon_error := strconv.ParseFloat(parts[1], 64)
+	// This is written so that NaN is refused too.
+	if lat_error != nil || lon_error != nil || !(math.Abs(lat) <= 90) || !(math.Abs(lon) <= 180) {
+		return 0, 0, false
+	}
+	return lat, lon, true
 }

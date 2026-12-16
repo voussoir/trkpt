@@ -114,8 +114,10 @@ func (view *map_view) layout(gtx layout.Context) layout.Dimensions {
 	paint.Fill(gtx.Ops, theme.map_empty)
 	view.draw_tiles(gtx.Ops)
 	view.layout_area(gtx)
+	// This is the same order as trkpt.
+	view.tracks.layout_lines(gtx, &view.camera)
 	view.layout_homepoints(gtx)
-	view.tracks.layout(gtx, &view.camera)
+	view.tracks.layout_markers(gtx, &view.camera)
 	view.layout_selected_point(gtx)
 	area.Pop()
 

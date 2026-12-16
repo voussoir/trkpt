@@ -23,12 +23,19 @@ const (
 	menu_timeline
 	menu_devices
 	menu_days
+	menu_visits
+	menu_homepoints
+	menu_details
+	menu_when_was_i_here
 )
 
 // menu_panels are the items that show and hide panels.
 var menu_panels = map[menu_action]panel_id{
-	menu_devices: panel_devices,
-	menu_days:    panel_days,
+	menu_devices:    panel_devices,
+	menu_days:       panel_days,
+	menu_visits:     panel_visits,
+	menu_homepoints: panel_homepoints,
+	menu_details:    panel_details,
 }
 
 type menu_item struct {
@@ -68,9 +75,13 @@ func application_menus(include_quit bool) []menu {
 		menu_separator,
 		{action: menu_previous_day, label: "&Previous day", shortcut: "["},
 		{action: menu_next_day, label: "&Next day", shortcut: "]"},
+		{action: menu_when_was_i_here, label: "&When was I here", shortcut: "L"},
 		menu_separator,
 		{action: menu_devices, label: "&Devices"},
 		{action: menu_days, label: "Da&ys"},
+		{action: menu_visits, label: "&Visits"},
+		{action: menu_homepoints, label: "Ho&mepoints"},
+		{action: menu_details, label: "Detai&ls"},
 		{action: menu_timeline, label: "&Timeline"},
 		{action: menu_hide_panels, label: "&Hide panels", shortcut: "\\"},
 	}}

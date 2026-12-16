@@ -182,15 +182,12 @@ func (track *drawn_track) segment_end(segment int) int {
 	return len(track.points)
 }
 
-func (layer *track_layer) layout(gtx layout.Context, camera *map_camera) {
-	if layer.is_empty() {
-		return
-	}
-
-	// When zoomed far out, the world repeats, and so do the tracks.
+// visible_copies is for when the map is zoomed far out. The world repeats, and so
+// do the tracks.
+func (layer *track_layer) visible_copies(camera *map_camera) (first int, last int) {
 	screen := camera.visible_bounds()
-	first := int(math.Ceil(screen.min.x - layer.bounds.max.x))
-	last := int(math.Floor(screen.max.x - layer.bounds.min.x))
+	first = int(math.Ceil(screen.min.x - layer.bounds.max.x))
+	last = int(math.Floor(screen.max.x - layer.bounds.min.x))
 	if first > last {
 		// Off to one side. The lines may still be wide enough to see, so use
 		// the nearest copy.
@@ -198,6 +195,14 @@ func (layer *track_layer) layout(gtx layout.Context, camera *map_camera) {
 		first = int(math.Round(camera.center.x - middle))
 		last = first
 	}
+	return first, last
+}
+
+func (layer *track_layer) layout_lines(gtx layout.Context, camera *map_camera) {
+	if layer.is_empty() {
+		return
+	}
+	first, last := layer.visible_copies(camera)
 
 	// Only one copy can be prepared at a time, but when there are several, the
 	// zoom is so low that a single preparation covers all of them.
@@ -213,9 +218,15 @@ func (layer *track_layer) layout(gtx layout.Context, camera *map_camera) {
 		layer.prepared.Add(gtx.Ops)
 		offset.Pop()
 	}
+}
 
+func (layer *track_layer) layout_markers(gtx layout.Context, camera *map_camera) {
+	if layer.is_empty() {
+		return
+	}
+	first, last := layer.visible_copies(camera)
 	for copy := first; copy <= last; copy++ {
-		layer.layout_markers(gtx, camera, float64(copy))
+		layer.layout_copy_markers(gtx, camera, float64(copy))
 	}
 }
 
@@ -334,7 +345,7 @@ func (layer *track_layer) draw_points(track *drawn_track, radius float32) {
 	finish()
 }
 
-func (layer *track_layer) layout_markers(gtx layout.Context, camera *map_camera, copy float64) {
+func (layer *track_layer) layout_copy_markers(gtx layout.Context, camera *map_camera, copy float64) {
 	for index := range layer.tracks {
 		track := &layer.tracks[index]
 		for segment, start := range track.segments {
