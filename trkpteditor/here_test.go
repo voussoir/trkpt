@@ -1,12 +1,16 @@
 package main
 
 import (
+	"image"
 	"reflect"
 	"slices"
 	"testing"
 	"time"
 
+	"gioui.org/f32"
 	"gioui.org/io/key"
+	"gioui.org/layout"
+	"gioui.org/unit"
 )
 
 type placed_point struct {
@@ -287,6 +291,76 @@ func TestClearingTheArea(t *testing.T) {
 		t.Errorf("after choosing a day, showing %s", describe_shown(gui))
 	}
 	expect_shown(t, gui, 4, 0)
+}
+
+// area_button is the middle of the X on the map.
+func (tester *editor_tester) area_button() (f32.Point, bool) {
+	gtx := layout.Context{Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}}
+	bounds, ok := tester.gui.view.area_button_bounds(gtx)
+	middle := bounds.Min.Add(bounds.Max).Div(2)
+	left := tester.gui.panels.dock_size(&tester.gui.panels.left)
+	return f32.Pt(float32(left+middle.X), float32(toolbar_height_dp+middle.Y)), ok
+}
+
+func TestClearingTheAreaFromTheMap(t *testing.T) {
+	tester := here_tester(t)
+	gui := tester.gui
+	camera := &gui.view.camera
+	gtx := layout.Context{Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}}
+	whole := image.Rect(0, 0, int(camera.width), int(camera.height))
+
+	// Just after searching, the outline is at the edges of the map.
+	bounds, ok := gui.view.area_button_bounds(gtx)
+	if !ok || !bounds.In(whole) || bounds.Overlaps(gui.view.zoom_buttons_bounds(gtx)) {
+		t.Errorf("the button is at %v", bounds)
+	}
+	// With room for it, it's on the corner.
+	camera.zoom = 16
+	bounds, ok = gui.view.area_button_bounds(gtx)
+	_, top, right, _ := gui.view.area_edges()
+	middle := bounds.Min.Add(bounds.Max).Div(2)
+	if !ok || !close_to(float64(middle.X), right, 1) || !close_to(float64(middle.Y), top, 1) {
+		t.Errorf("the button is at %v, but the corner is at %v, %v", middle, right, top)
+	}
+	// A small outline isn't covered by it.
+	camera.zoom = 12
+	bounds, ok = gui.view.area_button_bounds(gtx)
+	left, top, right, bottom := gui.view.area_edges()
+	outline := image.Rect(int(left)+1, int(top)+1, int(right), int(bottom))
+	if !ok || bounds.Overlaps(outline) || bounds.Min.X > outline.Max.X+2 {
+		t.Errorf("the button is at %v, and the outline is at %v", bounds, outline)
+	}
+	// Inside the area, there is no outline for it to belong to.
+	camera.zoom = 19
+	if _, ok := gui.view.area_button_bounds(gtx); ok {
+		t.Error("the button is showing without the outline")
+	}
+	camera.zoom = 16
+	camera.center = world_from_lat_lon(40, 12)
+	if _, ok := gui.view.area_button_bounds(gtx); ok {
+		t.Error("the button is showing somewhere else")
+	}
+
+	// It works with any tool, and the map underneath doesn't notice.
+	camera.center = world_from_lat_lon(40, 10)
+	gui.set_tool(tool_rectangle)
+	gui.select_track(2, false)
+	tester.frame()
+	tester.frame()
+	before := gui.view.camera
+	position, _ := tester.area_button()
+	tester.click(position.X, position.Y)
+	tester.wait(t)
+	if want := (day{2026, time.December, 5}).times(time.UTC); gui.is_here() || gui.times != want || gui.view.camera != before {
+		t.Errorf("showing %s", describe_shown(gui))
+	}
+	if _, ok := tester.area_button(); ok {
+		t.Error("the button is still there")
+	}
+	tester.press_back(t)
+	if !gui.is_every_day_here() {
+		t.Error("it can't be gone back from")
+	}
 }
 
 func TestDaysDuringWhenWasIHere(t *testing.T) {

@@ -19,6 +19,7 @@ import (
 	"gioui.org/text"
 	"gioui.org/unit"
 	"gioui.org/widget"
+	"golang.org/x/exp/shiny/materialdesign/icons"
 )
 
 const (
@@ -58,6 +59,8 @@ type map_view struct {
 	selected_home   int64
 	has_home        bool
 	searched_area   *area
+	// on_clear_area is called when the X on the outline of the area is clicked.
+	on_clear_area func()
 
 	tool map_tool
 	// The size of the brush on screen, in dp.
@@ -112,8 +115,10 @@ type map_view struct {
 	home_icon          *widget.Icon
 	zoom_in_icon       *widget.Icon
 	zoom_out_icon      *widget.Icon
+	close_icon         *widget.Icon
 	zoom_in_button     widget.Clickable
 	zoom_out_button    widget.Clickable
+	area_button        widget.Clickable
 	attribution_button widget.Clickable
 
 	dragging      bool
@@ -130,6 +135,10 @@ type map_view struct {
 }
 
 func new_map_view(tiles *tile_store, shaper *text.Shaper) *map_view {
+	close_icon, err := widget.NewIcon(icons.NavigationClose)
+	if err != nil {
+		panic(err)
+	}
 	return &map_view{
 		camera:         map_camera{center: world_from_lat_lon(20, 0), zoom: 3, density: 1},
 		tiles:          tiles,
@@ -141,6 +150,7 @@ func new_map_view(tiles *tile_store, shaper *text.Shaper) *map_view {
 		on_click:       func(float64, float64, bool) {},
 		on_stroke:      func(world_point, world_point, float64) {},
 		on_stroke_end:  func(bool) {},
+		on_clear_area:  func() {},
 		begin_drag:     func(float64, float64) bool { return false },
 		continue_drag:  func(float64, float64) {},
 		end_drag:       func(bool) {},
@@ -154,6 +164,7 @@ func new_map_view(tiles *tile_store, shaper *text.Shaper) *map_view {
 		home_icon:     must_load_icon("homepoint"),
 		zoom_in_icon:  must_load_icon("zoom_in"),
 		zoom_out_icon: must_load_icon("zoom_out"),
+		close_icon:    close_icon,
 	}
 }
 
@@ -190,6 +201,7 @@ func (view *map_view) layout(gtx layout.Context) layout.Dimensions {
 	view.layout_brush(gtx)
 	area.Pop()
 
+	view.layout_area_button(gtx)
 	view.layout_zoom_buttons(gtx)
 	view.layout_attribution(gtx)
 	view.layout_problem(gtx)
@@ -537,17 +549,23 @@ func draw_image_part(
 	paint.PaintOp{}.Add(operations)
 }
 
-func (view *map_view) layout_zoom_buttons(gtx layout.Context) {
+// zoom_buttons_bounds is at the top right of the map.
+func (view *map_view) zoom_buttons_bounds(gtx layout.Context) image.Rectangle {
 	side := gtx.Dp(zoom_button_dp)
 	margin := gtx.Dp(map_margin_dp)
-	gap := gtx.Dp(zoom_button_gap_dp)
-	left := gtx.Constraints.Max.X - margin - side
+	right := int(view.camera.width) - margin
+	return image.Rect(right-side, margin, right, margin+2*side+gtx.Dp(zoom_button_gap_dp))
+}
 
-	zoom_in_at := op.Offset(image.Pt(left, margin)).Push(gtx.Ops)
+func (view *map_view) layout_zoom_buttons(gtx layout.Context) {
+	side := gtx.Dp(zoom_button_dp)
+	bounds := view.zoom_buttons_bounds(gtx)
+
+	zoom_in_at := op.Offset(bounds.Min).Push(gtx.Ops)
 	layout_icon_button(gtx, &view.zoom_in_button, view.zoom_in_icon, side)
 	zoom_in_at.Pop()
 
-	zoom_out_at := op.Offset(image.Pt(left, margin+side+gap)).Push(gtx.Ops)
+	zoom_out_at := op.Offset(image.Pt(bounds.Min.X, bounds.Max.Y-side)).Push(gtx.Ops)
 	layout_icon_button(gtx, &view.zoom_out_button, view.zoom_out_icon, side)
 	zoom_out_at.Pop()
 }

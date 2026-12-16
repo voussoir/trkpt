@@ -142,7 +142,7 @@ If nothing is found, the list is simply empty, and the range of times stays the 
 
 The area is outlined and stays fixed while you pan. It only changes when you press **When was I here** again.
 
-**Clearing the area.** The X shows everything within the range of times again, without moving the map. If the range is still the one that was found by the search, it goes back to the one from before. Otherwise, a place that's visited often would load almost the whole database. In a test database, the ranges found at 6 of 7 homepoints contained 77 to 100% of all the points.
+**Clearing the area.** There's an X beside the button, and another on the top right corner of the outline. If that corner is out of view, the X stays at the edge of the map for as long as some of the outline can be seen. Both show everything within the range of times again, without moving the map. If the range is still the one that was found by the search, it goes back to the one from before. Otherwise, a place that's visited often would load almost the whole database. In a test database, the ranges found at 6 of 7 homepoints contained 77 to 100% of all the points.
 
 ### Going back
 

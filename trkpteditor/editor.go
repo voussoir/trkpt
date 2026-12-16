@@ -166,6 +166,7 @@ func new_editor(view *map_view, source *loader, density *density_index, shaper *
 	view.end_drag = gui.end_object_drag
 	view.on_lasso = gui.end_lasso
 	view.on_right_click = gui.right_click_map
+	view.on_clear_area = gui.clear_area
 	view.layout_controls = gui.layout_tool_controls
 	gui.add_panels()
 	gui.panels.changed = gui.settings_changed
