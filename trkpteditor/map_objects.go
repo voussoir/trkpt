@@ -125,7 +125,6 @@ func (view *map_view) layout_area(gtx layout.Context) {
 	if rectangle.Empty() {
 		return
 	}
-	fill(gtx, rectangle, theme.area_shade)
 	stroke_rectangle(gtx, rectangle, int(width), theme.area_outline)
 }
 

@@ -21,7 +21,6 @@ type color_theme struct {
 	map_empty    color.NRGBA
 	map_label    color.NRGBA
 	area_outline color.NRGBA
-	area_shade   color.NRGBA
 
 	timeline_shade color.NRGBA
 
@@ -56,7 +55,6 @@ var (
 		map_empty:      rgb(0xdddddd),
 		map_label:      rgba(0xffffff, 0xcc),
 		area_outline:   rgb(0x1a66cc),
-		area_shade:     rgba(0x1a66cc, 0x14),
 		timeline_shade: rgba(0x1a66cc, 0x2c),
 		devices: []color.NRGBA{
 			rgb(0xff00ff), rgb(0x0052ff), rgb(0xe63c00), rgb(0x008060),
@@ -80,7 +78,6 @@ var (
 		map_empty:      rgb(0x222222),
 		map_label:      rgba(0x1c1c1c, 0xcc),
 		area_outline:   rgb(0x7fb0ff),
-		area_shade:     rgba(0x7fb0ff, 0x18),
 		timeline_shade: rgba(0x7fb0ff, 0x34),
 		devices: []color.NRGBA{
 			rgb(0xff00ff), rgb(0x4d9dff), rgb(0xff8a3d), rgb(0x2ee6a6),
