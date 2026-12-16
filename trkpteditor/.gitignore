@@ -1,0 +1,9 @@
+# Built programs
+/trkpteditor
+/trkpteditor.app/
+*.exe
+
+# Temporary files from compile.bat
+*.ico
+*.syso
+/trkpt_*.png

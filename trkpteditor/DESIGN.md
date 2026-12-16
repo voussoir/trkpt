@@ -1,0 +1,268 @@
+trkpteditor design
+==================
+
+Status: milestone 1 is done. See [Milestones](#milestones).
+
+trkpteditor is a desktop viewer and editor for trkpt databases. It shows recorded tracks on a map, lets you choose what to view by time or by place, and lets you edit trackpoints and homepoints. It can also export what you're viewing to GPX.
+
+It also adds something trkpt doesn't have: an eraser, like the one in an image editor, for removing many points at once. This is useful for cleaning up the clouds of points that build up while the phone is stationary.
+
+## Decisions
+
+| Topic | Decision |
+|---|---|
+| Toolkit | Go with Gio, for Windows and Mac |
+| Location | `trkpt/trkpteditor`, as its own Go module |
+| Data | One combined trkpt database, merged from several phones' files, currently 1.4 GB |
+| Phones | Edits stay in the combined file and don't go back to the phones |
+| Saving | Edits stay in memory until Save; no automatic backups |
+| Devices | Treated like layers: all start visible and unlocked, and tools affect any that are both |
+| Starting view | Today, or the latest day with points |
+| Choosing points | By time, or by place with **When was I here** |
+| Eraser | Removes every visible point under the brush |
+| Homepoints | Create, edit, move, resize and delete |
+| GPX export | **File > Export to GPX**: one file, with a separate track for each device |
+| Number of points | No built-in limit; optimize only if it turns out to be slow |
+| Time zone | The computer's, switchable |
+| Appearance | Light or dark, applied to the map and interface together |
+| Layout | Panels dock at the sides or float over the map |
+| Version | One `VERSION` constant, starting at `0.1.0` |
+| Icons | Reused from the Android app where possible |
+
+Not included: importing GPX, recording, merging databases, upgrading database schemas, and sending edits back to the phones.
+
+## Layout
+
+- **Menu bar:** **File** contains Open, Save, Export to GPX and Quit. **Edit** contains Undo and Redo. **View** shows or hides each panel and switches between light and dark.
+- **Toolbar:** editing tools, brush size, and the number of unsaved edits.
+- **Center:** the map.
+- **Panels:** Devices, Days, Visits, Homepoints and Details.
+- **Bottom:** the timeline, with typed start and end times. It can be collapsed, but it doesn't float.
+
+Light and dark apply to the map and interface together. Dark mode inverts the OSM tiles, as trkpt does.
+
+### Panels
+
+Panels start docked: Devices on the left with Days, Visits and Homepoints as tabs below it, and Details on the right.
+
+- **Float:** drag a panel by its title bar, or a tab by its label, to detach it. It then floats over the map and can be moved anywhere inside the main window.
+- **Dock:** drag it back to the left or right edge.
+- **Close:** use the X in the title bar. The **View** menu brings it back.
+- **Hide everything:** one key hides all the panels and the timeline, so the map fills the window. Pressing it again restores them.
+
+Each panel's position, size and docked state are remembered. If the main window gets smaller, floating panels are moved to stay inside it. Clicks and brush strokes on a panel don't reach the map underneath.
+
+Panels can't leave the main window. Gio supports several windows but can't set their positions, so separate windows would need extra code for each platform.
+
+### Devices panel
+
+Devices work like layers in a drawing program. Each row has the device's color and name, an eye to show or hide it, and a lock.
+
+Every device starts visible and unlocked. Locked devices are shown in a faded font. They stay visible on the map, but editing tools don't affect them.
+
+### Details panel
+
+This shows the selected point's time, coordinates, elevation, accuracy, satellites and provider, or the selected homepoint's settings, with actions for it. With nothing selected, it shows distance, duration, pauses and speed for each device.
+
+## Choosing what to view
+
+There are two ways to choose points:
+
+- **By time:** choose a day or time range, and see everywhere you went.
+- **By place:** choose an area, and see every time you were there.
+
+### By time
+
+When a database is opened, today is loaded. If today has no points, the most recent day that has some is loaded instead, and the date shown makes that clear.
+
+- Click a day to load it, or Shift-click for a span. A range can cross midnight.
+- The timeline shows point density for each device. Scroll to zoom from hours to months, drag the ends to resize the range, or drag the middle to move it.
+- Typed times give exact ranges.
+- Days and times use the computer's time zone until another is chosen. The zone in use is always shown, and daylight saving changes are respected.
+
+### By place: When was I here
+
+1. Move the map to a place, by panning, choosing a homepoint, or entering coordinates.
+2. Press **When was I here**.
+
+As in trkpt, this shows every point inside the area visible on the map, from any date. The start and end times change to the earliest and latest of those points.
+
+The **Visits** panel then divides those points into separate visits, showing each one's date, arrival time, length, device and number of points:
+
+- All visits are ticked at first. Untick one to hide it, which also protects it from editing.
+- Click a visit to view it alone.
+- **Show whole trip** extends a visit in both directions until it reaches a gap over 5 minutes, like trkpt's `expand_to_trkseg_bounds`.
+- Narrowing the time range also narrows the list of visits.
+
+A visit is a run of one device's points inside the area, with no gap over 5 minutes. This is trkpt's `STOP_OVER_THRESHOLD`.
+
+The area is outlined and stays fixed while you pan. It only changes when you press **When was I here** again.
+
+Changing what's shown never discards unsaved edits.
+
+### Example: cleaning up a cloud
+
+1. Move the map to the place and press **When was I here**.
+2. Untick any visits you want to leave alone.
+3. Erase the cloud. One stroke covers every ticked visit on unlocked devices.
+4. Save.
+
+## Map
+
+- Drag to pan, scroll to zoom at the cursor, double-click to zoom in. Holding Space pans while another tool is active.
+- The start and end of each segment are marked, and lines break at gaps over 5 minutes.
+- Individual points can be selected from zoom 16, as in trkpt. The eraser works at any zoom.
+- The accuracy filter starts at 30 m, trkpt's default. Points it hides can't be edited.
+- Tiles are cached on disk. While a tile loads, a scaled-up tile from a lower zoom is shown.
+- OSM's tile policy requires attribution, a User-Agent that identifies the program, and caching, and forbids bulk downloading. The tile URL is configurable.
+- The User-Agent is `voussoir/trkpteditor v0.1.0`, with the number taken from `VERSION`.
+- Requesting tiles reveals the areas being viewed to the tile server. Trackpoints are never sent anywhere.
+
+## Editing points
+
+| Tool | Behavior |
+|---|---|
+| Eraser | Marks points under the brush as deleted |
+| Restore brush | Shows deleted points as hollow circles and brings back those under the brush |
+| Select | Select or drag one point or homepoint |
+| Lasso | Draw around points, then delete or restore them |
+| Interpolate | Add a point halfway between two points |
+| Straighten | Move the points between two others onto a line, skipping any that would move more than 30 m |
+| Use as start / end | Set the start or end time to the selected point's |
+| Isolate segment | Show only the segment containing the selected point |
+
+**Brush.** It's a circle sized in screen pixels, with its size also shown in meters. Points are tested against the whole path between mouse positions, so fast strokes don't skip any. Affected points turn hollow during the stroke, and each stroke is one undo step.
+
+**What can be edited.** A point is affected only if its device is visible and unlocked, it's inside the time range and ticked visits, and it passes the accuracy filter.
+
+**One device at a time.** Interpolate and Straighten need both points to be from the same device.
+
+After a long stay is erased, the line breaks there if the gap is over 5 minutes. If it's shorter, a straight line joins the remaining points.
+
+## Homepoints
+
+Homepoints look as they do in trkpt: a yellow house icon with a translucent circle showing the radius. They can be hidden.
+
+- **Create:** right-click the map and choose **Add homepoint here**. This replaces trkpt's long press.
+- **Edit:** a dialog sets the name, radius in meters and pruning level.
+- **Move and resize:** with the Select tool, click a homepoint to select it. Then drag the icon to move it, or the edge of the circle to change the radius. Selecting it first prevents accidental moves.
+- **Delete:** from the dialog, the Details panel or the Delete key.
+- **Go to:** choose one in the **Homepoints** panel to center the map on it.
+
+The pruning levels use trkpt's wording: "Keep all, no sleep", "Prune stays, can sleep" and "Prune all, can sleep". New homepoints default to "Prune stays, can sleep", as in trkpt, with a radius of 25 m. The name can't be blank, and the radius must be more than 0.
+
+Homepoint changes are included in undo and are written on Save, like point edits.
+
+Three things to know:
+
+- **Homepoints here don't affect recording.** Pruning happens on the phone, using the homepoints in the phone's own database. In the combined file, they only mark and name places.
+- **Deletion is permanent once saved.** Unlike trackpoints, homepoints have no `deleted` column, so the row is removed.
+- **The merge doesn't copy homepoints.** The phones' homepoints won't appear in the combined file, and the ones you create, change or delete here aren't affected by merging.
+
+## Exporting to GPX
+
+**File > Export to GPX** exports the track being viewed. A save dialog suggests a name in trkpt's style, such as `2026-12-11 phone.gpx`, or `2026-12-11--2026-12-13 phone.gpx` for several days.
+
+**What's exported:** the points shown on the map, from all visible devices, within the time range, ticked visits and accuracy filter. Locked devices are included, since a lock only prevents editing. Unsaved edits are included too, so the file matches the screen. Deleted points and homepoints are left out.
+
+**Format:** the same as `export_gpx` in `Track.kt`:
+
+- GPX 1.1, with the name, application and device in `<metadata>`. The application is `trkpteditor` followed by `VERSION`.
+- A new `<trkseg>` wherever there's a gap over 5 minutes.
+- For each point: `lat`, `lon`, `<time>` in UTC with milliseconds, `<unix>`, `<ele>`, `<accuracy>` and `<sat>`.
+
+`<application>`, `<device>`, `<unix>` and `<accuracy>` aren't part of the GPX standard. Most programs should ignore them, but a strict validator would reject the file. They are kept because `import_gpx.py` reads most of them.
+
+**Differences from trkpt:**
+
+- Each device gets its own `<trk>`, named after the device. trkpt writes a single track, so points from several devices would be joined together.
+- With several devices, `<device>` is left out of `<metadata>`, because it can't describe them all. `import_gpx.py` would then assign every point to a device called `import_gpx`. To keep devices separate for importing, show and export one at a time.
+- If a point has no elevation, `<ele>` is left out. trkpt writes 0.
+
+## Icons
+
+Icons come from the Android app's `res/drawable` folder. They are simple filled shapes with no strokes or gradients, so they can be converted once to IconVG, the format Gio uses, and tinted for light or dark mode. The converted files are kept in the project, so building doesn't need the conversion step.
+
+| Use | Android icon |
+|---|---|
+| Homepoint | `ic_homepoint_24dp` |
+| Track start and end | `ic_marker_track_start_48dp`, `ic_marker_track_end_48dp` |
+| Selected point | `ic_marker_location_fuchsia_24dp` |
+| When was I here | `ic_gps_24dp` |
+| Use as start, use as end | `ic_start_here_24dp`, `ic_end_here_24dp` |
+| Isolate segment | `ic_timeline_24dp` |
+| Interpolate, Straighten | `ic_interpolate_24dp`, `ic_straighten_24dp` |
+| Delete, Undo | `ic_delete_24dp`, `ic_undo_24dp` |
+| Zoom in, zoom out | `ic_zoom_in_24dp`, `ic_zoom_out_24dp` |
+| Save, Export to GPX | `ic_save_24dp`, `ic_save_to_storage_24dp` |
+| Device, locked | `ic_smartphone_24dp`, `ic_lock_24dp` |
+
+The Android app has no icons for the eraser, restore brush, lasso, show/hide or unlocked, so those need new ones in a matching style. The program's own icon can be made from `trkpt.svg`.
+
+## Database
+
+The schema is defined in `Database.kt`. The editor opens only version 3 databases, and asks you to upgrade older ones with trkpt first.
+
+- **Delete and restore** a point by setting `deleted` to 1 or 0. Point rows are never removed.
+- **Move** a point by updating `lat`, `lon` and, for Straighten, `ele`.
+- **Interpolate** by inserting a row with the provider `interpolated` and an accuracy of 0, as trkpt does.
+- **Homepoints** are inserted, updated and deleted in `homepoints`. New ones get a random ID, as in trkpt.
+- The existing triggers keep `trkpt_rtree` up to date.
+
+Two behaviors to handle, both confirmed with SQLite:
+
+1. **The R-tree is approximate.** It stores 32-bit values, so a current timestamp became a range 262 seconds wide, and positions were off by about a meter. **When was I here** can use it to narrow down the points, but must then check the exact `lat` and `lon`. Time ranges must use the `(device_id, time)` index.
+2. **Deleted points still reserve their timestamp.** `UNIQUE (device_id, time)` includes them, so interpolating at the time of a deleted point fails. The editor will use the nearest free millisecond.
+
+### Merging again later
+
+Your merge skips points that already exist, so edits survive it:
+
+- **Erased points stay erased**, because the row is still there with the same device and time.
+- **Moved points stay where you put them**, for the same reason.
+
+This relies on erasing never removing rows, so the editor won't offer to purge deleted points.
+
+## Saving
+
+1. Check that the file hasn't changed since it was loaded, using its size, modified time and SQLite's internal change counter.
+2. In one transaction, apply each edit only if its point or homepoint still has the values that were loaded.
+3. If anything doesn't match, roll back everything and keep the edits in memory.
+
+If the file did change, such as after a merge, the editor offers to reload it and reapply your edits. Any that no longer match are listed, not forced.
+
+**Other safeguards:**
+
+- The file is opened only while loading or saving, so other programs can use it in between.
+- The editor warns if it finds a `-journal` file, which suggests an unfinished write.
+- Closing with unsaved edits asks first.
+- Undo still works after saving. Undoing a saved edit counts as a new unsaved edit.
+
+**No automatic backups.** The program never copies the database. Erased points can be brought back at any time with the restore brush, but these saved changes can only be reversed with Undo, until the program is closed:
+
+- The original positions of points that were moved or straightened.
+- Homepoints that were changed or deleted.
+
+A crash loses unsaved edits. A crash during a save doesn't leave it half done, because SQLite rolls back the unfinished transaction the next time the file is opened for writing.
+
+## Technical approach
+
+- **Version:** `version.go` defines `const VERSION = "0.1.0"`. The User-Agent, GPX files and Windows build details all take the number from there, so it only needs changing in one place.
+- **SQLite:** `modernc.org/sqlite` is pure Go, which keeps the `CGO_ENABLED=0` Windows build used for PGUI. Tests confirm that it supports the R-tree and runs trkpt's triggers correctly.
+- **Memory:** points being viewed are loaded into memory. Edits are kept separately, so they survive changing the view.
+- **Large files:** the whole database is never loaded at once. Loading a time range uses an index, so it doesn't depend on the size of the file. Listing every day that has points does have to read the whole table, so the Days panel and timeline fill in while the map is already usable.
+- **Drawing:** start simply, by drawing every point in view. If that proves slow in real use, optimize then.
+- **File dialogs:** `gioui.org/x/explorer`. Dropping files onto the window isn't planned, because Gio doesn't appear to support it.
+- **Panels:** Gio has no docking or floating panels, so these are our own code. Panel positions are saved in the program's own data folder.
+- **Menus:** drawn inside the window, because Gio doesn't appear to provide native menus. On a Mac, they won't be in the system menu bar.
+- **Building:** run `compile.bat` on Windows or `compile.sh` on a Mac. Mac builds must be made on a Mac, because Gio needs cgo there.
+- **Icons:** after changing an icon in the Android app, run `go run ./tools/convert_icons`.
+- **Testing:** automated tests use generated databases with the version 3 schema, never a real one. Most important are the brush, the save checks, undo and GPX output.
+
+## Milestones
+
+1. **Foundation (done).** Confirm that the SQLite driver can read the R-tree and run the triggers, show the map, and convert the icons.
+2. **Viewer.** Docked and floating panels, devices, days, time range, When was I here, visits, homepoints, details and GPX export. Never writes to the database.
+3. **Eraser and saving.** Eraser, restore brush, undo and Save.
+4. **Remaining editing.** Homepoint editing, select, drag, lasso, interpolate, straighten and isolate.
+5. **Later ideas.** Automatic cloud detection, removing old points inside homepoints, a heatmap for very large ranges, and crash recovery.
