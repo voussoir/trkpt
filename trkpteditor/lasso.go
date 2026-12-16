@@ -126,6 +126,7 @@ func (gui *editor) count_lassoed(is_erased bool) int {
 }
 
 // change_lassoed erases or restores the chosen points, except on locked devices.
+// They are no longer chosen afterwards, unless there was nothing to change.
 func (gui *editor) change_lassoed(deleted bool) {
 	var points []trkpt
 	locked := ""
@@ -145,6 +146,7 @@ func (gui *editor) change_lassoed(deleted bool) {
 		}
 		return
 	}
+	gui.lassoed = nil
 	gui.make_edit(set_deleted(points, deleted))
 }
 

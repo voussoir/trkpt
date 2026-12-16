@@ -349,13 +349,27 @@ func TestLasso(t *testing.T) {
 	if len(gui.edits.undo_steps) != 1 {
 		t.Errorf("there are %d steps, want 1", len(gui.edits.undo_steps))
 	}
-	// The points are still chosen, so that they can be restored again.
+	if len(gui.lassoed) != 0 || len(gui.view.chosen.dots) != 0 {
+		t.Error("the points are still chosen after deleting them")
+	}
+
+	// Erased points can be chosen again, to restore them.
+	tester.drag(outline[0], outline[1:]...)
 	if gui.count_lassoed(true) != 3 || gui.count_lassoed(false) != 2 {
 		t.Errorf("%d erased and %d other points are chosen", gui.count_lassoed(true), gui.count_lassoed(false))
 	}
+	// Everything that can be deleted already is, so nothing changes.
+	gui.change_lassoed(true)
+	if len(gui.lassoed) != 5 || gui.problem == "" {
+		t.Errorf("%d points are chosen, and the problem is %q", len(gui.lassoed), gui.problem)
+	}
 	gui.change_lassoed(false)
 	expect_shown(t, gui, 3, 2)
+	if len(gui.lassoed) != 0 || len(gui.view.chosen.dots) != 0 {
+		t.Error("the points are still chosen after restoring them")
+	}
 
+	tester.drag(outline[0], outline[1:]...)
 	gui.set_tool(tool_select)
 	if len(gui.lassoed) != 0 || len(gui.view.chosen.dots) != 0 {
 		t.Error("the points are still chosen after changing the tool")
@@ -388,11 +402,13 @@ func TestRectangle(t *testing.T) {
 	}
 	gui.set_tool(tool_rectangle)
 	tester.press_key(key.NameDeleteForward)
-	if gui.count_lassoed(true) != 3 {
-		t.Errorf("%d points were erased, want 3", gui.count_lassoed(true))
-	}
+	expect_shown(t, gui, 0, 2)
 
 	// Clicking without dragging chooses nothing.
+	tester.drag(corner(-30, 6), corner(40, -40))
+	if len(gui.lassoed) != 3 {
+		t.Errorf("%d erased points are chosen, want 3", len(gui.lassoed))
+	}
 	tester.drag(corner(-30, 6))
 	if len(gui.lassoed) != 0 {
 		t.Errorf("%d points are chosen after clicking", len(gui.lassoed))

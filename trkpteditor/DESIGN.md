@@ -130,7 +130,7 @@ Changing what's shown never discards unsaved edits.
 | Eraser | Marks points under the brush as deleted |
 | Restore brush | Shows deleted points as hollow circles and brings back those under the brush |
 | Select | Click to select a point or homepoint. If both are near the mouse, the homepoint is selected. Once it's selected, drag it to move it. Dragging anywhere else pans |
-| Lasso | Draw around points, then delete or restore them. Hold Shift to add to the ones already chosen. They look like a point selected with the Select tool |
+| Lasso | Draw around points, then delete or restore them, which also unselects them. Hold Shift to add to the ones already chosen. They look like a point selected with the Select tool |
 | Rectangle | The same as the lasso, but drag from one corner to the other |
 | Interpolate | Add a point halfway between two points |
 | Straighten | Move the points between two others onto a line, skipping any that would move more than 30 m |
