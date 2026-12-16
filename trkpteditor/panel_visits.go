@@ -27,7 +27,7 @@ type visits_panel struct {
 	// A visit that is showing alone, or -1.
 	alone int
 
-	list         widget.List
+	list         scroll_list
 	row_buttons  []widget.Clickable
 	tick_buttons []widget.Clickable
 	trip_button  widget.Clickable
@@ -219,7 +219,7 @@ func (gui *editor) layout_visits_panel(gtx layout.Context) layout.Dimensions {
 		})
 	}
 	place(gtx, image.Rect(0, header, size.X, bottom), func(gtx layout.Context) layout.Dimensions {
-		return gui.kit.list(gtx, &panel.list, len(panel.rows), func(gtx layout.Context, row int) layout.Dimensions {
+		return panel.list.layout(gtx, len(panel.rows), func(gtx layout.Context, row int) layout.Dimensions {
 			return gui.layout_visit_row(gtx, panel.rows[row])
 		})
 	})

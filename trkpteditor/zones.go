@@ -37,7 +37,7 @@ var zone_names = []string{
 }
 
 type zones_panel struct {
-	list            widget.List
+	list            scroll_list
 	filter          widget.Editor
 	computer_button widget.Clickable
 	buttons         []widget.Clickable
@@ -119,7 +119,7 @@ func (gui *editor) layout_zones_panel(gtx layout.Context) layout.Dimensions {
 		return gui.kit.text_field(gtx, &panel.filter, "City or region", false)
 	})
 	place(gtx, image.Rect(0, field_bottom+padding, size.X, size.Y), func(gtx layout.Context) layout.Dimensions {
-		return gui.kit.list(gtx, &panel.list, len(names)+1, func(gtx layout.Context, index int) layout.Dimensions {
+		return panel.list.layout(gtx, len(names)+1, func(gtx layout.Context, index int) layout.Dimensions {
 			button := &panel.computer_button
 			location := time.Local
 			if index > 0 {

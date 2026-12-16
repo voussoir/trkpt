@@ -17,7 +17,7 @@ const (
 )
 
 type details_panel struct {
-	list           widget.List
+	list           scroll_list
 	values         []widget.Selectable
 	start_button   widget.Clickable
 	end_button     widget.Clickable
@@ -154,7 +154,7 @@ func (gui *editor) layout_details_panel(gtx layout.Context) layout.Dimensions {
 		}
 	}
 
-	return gui.kit.list(gtx, &panel.list, len(rows)+1, func(gtx layout.Context, index int) layout.Dimensions {
+	return panel.list.layout(gtx, len(rows)+1, func(gtx layout.Context, index int) layout.Dimensions {
 		if index == 0 {
 			return layout.Spacer{Height: ui_gap_dp}.Layout(gtx)
 		}

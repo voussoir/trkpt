@@ -11,7 +11,7 @@ import (
 const day_row_dp = 26
 
 type days_panel struct {
-	list    widget.List
+	list    scroll_list
 	rows    []day_summary
 	buttons []widget.Clickable
 	// What the rows were made from, to notice when they need to be made again.
@@ -56,7 +56,7 @@ func (gui *editor) layout_days_panel(gtx layout.Context) layout.Dimensions {
 		}
 		return layout.UniformInset(ui_padding_dp).Layout(gtx, gui.kit.label_widget(message, theme.text_faded))
 	}
-	return gui.kit.list(gtx, &panel.list, len(panel.rows), func(gtx layout.Context, index int) layout.Dimensions {
+	return panel.list.layout(gtx, len(panel.rows), func(gtx layout.Context, index int) layout.Dimensions {
 		return gui.layout_day_row(gtx, &panel.buttons[index], panel.rows[index])
 	})
 }

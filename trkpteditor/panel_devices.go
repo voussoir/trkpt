@@ -23,7 +23,7 @@ func (gui *editor) layout_devices_panel(gtx layout.Context) layout.Dimensions {
 	for _, track := range gui.shown {
 		counts[track.device_index] = len(track.points)
 	}
-	return gui.kit.list(gtx, &gui.device_list, len(gui.devices), func(gtx layout.Context, index int) layout.Dimensions {
+	return gui.device_list.layout(gtx, len(gui.devices), func(gtx layout.Context, index int) layout.Dimensions {
 		return gui.layout_device_row(gtx, gui.devices[index], index, counts[index])
 	})
 }

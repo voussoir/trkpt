@@ -269,20 +269,6 @@ func (kit *ui_kit) row(
 	return clickable.Layout(gtx, draw)
 }
 
-// list is a column of rows with a scrollbar.
-func (kit *ui_kit) list(
-	gtx layout.Context,
-	state *widget.List,
-	count int,
-	element layout.ListElement,
-) layout.Dimensions {
-	state.Axis = layout.Vertical
-	style := material.List(kit.style, state)
-	style.Indicator.Color = theme.scrollbar
-	style.Indicator.HoverColor = theme.text_faded
-	return style.Layout(gtx, count, element)
-}
-
 // text_field is a single line that can be typed in.
 func (kit *ui_kit) text_field(gtx layout.Context, editor *widget.Editor, hint string, has_problem bool) layout.Dimensions {
 	size := gtx.Constraints.Min

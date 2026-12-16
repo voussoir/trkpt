@@ -10,7 +10,7 @@ import (
 const homepoint_row_dp = 30
 
 type homepoints_panel struct {
-	list        widget.List
+	list        scroll_list
 	show_button widget.Clickable
 	row_buttons []widget.Clickable
 }
@@ -71,7 +71,7 @@ func (gui *editor) layout_homepoints_panel(gtx layout.Context) layout.Dimensions
 				return gui.kit.label(gtx, "This database has no homepoints.", theme.text_faded)
 			})
 		}
-		return gui.kit.list(gtx, &panel.list, len(homepoints), func(gtx layout.Context, index int) layout.Dimensions {
+		return panel.list.layout(gtx, len(homepoints), func(gtx layout.Context, index int) layout.Dimensions {
 			home := homepoints[index]
 			is_selected := gui.view.has_home && gui.view.selected_home == home.id
 			return gui.kit.row(gtx, &panel.row_buttons[index], homepoint_row_dp, is_selected, func(gtx layout.Context) layout.Dimensions {

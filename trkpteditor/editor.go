@@ -72,7 +72,7 @@ type editor struct {
 	previous_button widget.Clickable
 	next_button     widget.Clickable
 
-	device_list widget.List
+	device_list scroll_list
 	days        days_panel
 	visits      visits_panel
 	homepoints  homepoints_panel
