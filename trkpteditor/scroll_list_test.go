@@ -35,7 +35,7 @@ func scrolling_tester(t *testing.T) *editor_tester {
 // days_list_bounds is where the list is in the window.
 func days_list_bounds(tester *editor_tester) (top float32, bottom float32, bar_x float32) {
 	bounds := tester.gui.panels.group_bounds[tester.gui.panels.left.Groups[1]]
-	top = float32(test_panels_top + bounds.Min.Y + panel_title_dp + 2*pinned_row_dp)
+	top = float32(test_panels_top + bounds.Min.Y + panel_title_dp + pinned_row_dp)
 	return top, float32(test_panels_top + bounds.Max.Y), float32(bounds.Max.X - 7)
 }
 

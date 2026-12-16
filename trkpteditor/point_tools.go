@@ -462,10 +462,6 @@ func (gui *editor) isolate_segment() {
 	}
 	gui.problem = ""
 	gui.wanted = nil
-	if gui.is_here() {
-		gui.visits.times = gui.times
-		gui.visits.camera = gui.view.camera
-	}
 	gui.source.open_trip(
 		gui.current.path, device.device_id, device.points[0].time, device.points[len(device.points)-1].time,
 		gui.edits.time_edits(device.device_id),

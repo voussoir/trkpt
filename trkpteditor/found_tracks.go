@@ -2,10 +2,11 @@ package main
 
 import "sort"
 
-// A visit is a run of one device's points inside the area that was searched,
-// with no gap longer than stop_over_threshold. Erased points still count towards
-// this, so that erasing the middle of a long stay doesn't turn it into two visits.
-type visit struct {
+// A found_track is a run of one device's points from what was loaded, with no gap
+// longer than stop_over_threshold. Erased points still count towards this, so that
+// erasing the middle of a long stay doesn't turn it into two tracks. During "When was
+// I here", it is only the part inside the area.
+type found_track struct {
 	// The position of the track in loaded_view.tracks, and the range of its
 	// points: from first up to but not including last.
 	track int
@@ -25,8 +26,12 @@ type visit struct {
 	is_selected bool
 }
 
-// contains is whether a time is during the visit.
-func (value *visit) contains(moment int64) bool {
+func (value *found_track) times() time_range {
+	return time_range{start: value.start_time, end: value.end_time + 1}
+}
+
+// contains is whether a time is during the track.
+func (value *found_track) contains(moment int64) bool {
 	return moment >= value.start_time && moment <= value.end_time
 }
 
@@ -34,9 +39,9 @@ func has_time(points []trkpt, moment int64) bool {
 	return len(filter_times(points, time_range{start: moment, end: moment + 1})) > 0
 }
 
-// find_visits lists the latest visits first.
-func find_visits(tracks []device_track) []visit {
-	var visits []visit
+// find_tracks lists the latest first.
+func find_tracks(tracks []device_track) []found_track {
+	var found []found_track
 	for index, track := range tracks {
 		first := 0
 		for position := 1; position <= len(track.points); position++ {
@@ -44,7 +49,7 @@ func find_visits(tracks []device_track) []visit {
 				track.points[position].time-track.points[position-1].time <= stop_over_threshold {
 				continue
 			}
-			visits = append(visits, visit{
+			found = append(found, found_track{
 				track:        index,
 				first:        first,
 				last:         position,
@@ -56,10 +61,10 @@ func find_visits(tracks []device_track) []visit {
 			first = position
 		}
 	}
-	sort.SliceStable(visits, func(a int, b int) bool {
-		return visits[a].start_time > visits[b].start_time
+	sort.SliceStable(found, func(a int, b int) bool {
+		return found[a].start_time > found[b].start_time
 	})
-	return visits
+	return found
 }
 
 // filter_times keeps only the points within a range. The points are in order of

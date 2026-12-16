@@ -185,7 +185,7 @@ func (gui *editor) refresh_selection() {
 		return selected.devices[a].device_index < selected.devices[b].device_index
 	})
 	gui.view.chosen.set(dots)
-	gui.find_selected_visits()
+	gui.find_selected_tracks()
 	gui.check_segment()
 }
 

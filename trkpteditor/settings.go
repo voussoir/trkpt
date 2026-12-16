@@ -7,6 +7,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 )
 
@@ -168,27 +169,22 @@ func (gui *editor) current_settings() settings {
 	return current
 }
 
-// merge_old_panels is for settings from when Days and Visits were separate panels.
-// Tracks takes the place of whichever is found first.
-func (saved *settings) merge_old_panels() {
-	is_old := func(id panel_id) bool { return id == "days" || id == "visits" }
-	if _, is_new := saved.Panels[panel_tracks]; is_new {
-		return
+// rename_old_panels is for settings from when Visits was a panel, which Tracks took
+// the place of. It returns whether Days and Tracks still need to be arranged, because
+// the file doesn't have both of them.
+func (saved *settings) rename_old_panels() bool {
+	_, has_days := saved.Panels[panel_days]
+	_, has_tracks := saved.Panels[panel_tracks]
+	if has_tracks {
+		return !has_days
 	}
-	for _, id := range []panel_id{"days", "visits"} {
-		state, ok := saved.Panels[id]
-		if !ok {
-			continue
-		}
-		if merged, ok := saved.Panels[panel_tracks]; ok {
-			merged.IsOpen = merged.IsOpen || state.IsOpen
-			state = merged
-		}
+	const old = panel_id("visits")
+	if state, ok := saved.Panels[old]; ok {
 		saved.Panels[panel_tracks] = state
 	}
 	rename := func(ids []panel_id) {
 		for index, id := range ids {
-			if is_old(id) {
+			if id == old {
 				ids[index] = panel_tracks
 			}
 		}
@@ -197,12 +193,45 @@ func (saved *settings) merge_old_panels() {
 		for index := range side.Groups {
 			group := &side.Groups[index]
 			rename(group.Panels)
-			if is_old(group.Active) {
+			if group.Active == old {
 				group.Active = panel_tracks
 			}
 		}
 	}
 	rename(saved.Floating)
+	return true
+}
+
+// arrange_days_and_tracks puts Tracks below Days, where both can be seen. Panels that
+// are floating, or docked in different places, stay where they are.
+func (gui *editor) arrange_days_and_tracks() {
+	panels := gui.panels
+	side, group := panels.find_group(panel_tracks)
+	if group == nil {
+		return
+	}
+	position := slices.Index(side.Groups, group)
+	weight := group.Weight
+	// The group that will be directly above Tracks, if it has to share its space.
+	var above *dock_group
+	if len(group.Panels) > 1 {
+		above = group
+		panels.undock(panel_tracks)
+		group = &dock_group{Panels: []panel_id{panel_tracks}, Active: panel_tracks}
+		side.Groups = slices.Insert(side.Groups, position+1, group)
+	}
+	if _, days := panels.find_group(panel_days); days == nil && !slices.Contains(panels.floating, panel_days) {
+		if above == nil {
+			above = &dock_group{}
+			side.Groups = slices.Insert(side.Groups, position, above)
+		}
+		above.Panels = append([]panel_id{panel_days}, above.Panels...)
+		above.Active = panel_days
+	}
+	if above != nil {
+		above.Weight = weight * days_weight
+		group.Weight = weight * (1 - days_weight)
+	}
 }
 
 // apply_settings ignores anything that doesn't make sense, since the file can be
@@ -217,7 +246,7 @@ func (gui *editor) apply_settings(saved *settings) {
 		gui.view.brush_radius = saved.BrushRadius
 		gui.view.resize_brush(1)
 	}
-	saved.merge_old_panels()
+	needs_arranging := saved.rename_old_panels()
 	for id, state := range saved.Panels {
 		if current, ok := gui.panels.panels[id]; ok && state.Width > 0 && state.Height > 0 {
 			current.state = state
@@ -274,6 +303,11 @@ func (gui *editor) apply_settings(saved *settings) {
 	gui.panels.right = right
 	gui.panels.bottom = bottom
 	gui.panels.floating = floating
+	if needs_arranging {
+		gui.arrange_days_and_tracks()
+		_, days := gui.panels.find_group(panel_days)
+		placed[panel_days] = placed[panel_days] || days != nil
+	}
 	// A panel that was added in a newer version isn't in the file.
 	for _, id := range gui.panels.order {
 		if placed[id] || id == panel_time_zone {

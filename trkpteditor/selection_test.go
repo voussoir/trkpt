@@ -49,6 +49,11 @@ func (tester *editor_tester) select_times(t *testing.T, device_id string, moment
 	tester.gui.select_points(chosen, false)
 }
 
+// load_day shows a whole day, even during "When was I here".
+func (gui *editor) load_day(date day) {
+	gui.load_times(date.times(gui.location), true)
+}
+
 func (gui *editor) has_action(action menu_action) bool {
 	for _, current := range gui.selection_actions() {
 		if current.action == action {
@@ -139,7 +144,7 @@ func TestTheStatsLeaveOutGaps(t *testing.T) {
 	}
 
 	// A point in the middle that isn't selected.
-	gui.show_day(day{2026, time.December, 1})
+	gui.load_day(day{2026, time.December, 1})
 	tester.wait(t)
 	tester.select_times(t, "phone", minute(0), minute(1), minute(9), minute(12))
 	if device := gui.selection.devices[0]; device.runs != 2 || device.stats.moving != 4*time.Minute {
@@ -180,7 +185,7 @@ func TestFindingWhetherPointsShareASegment(t *testing.T) {
 	}
 
 	// Erasing the middle, without saving, makes it two segments.
-	gui.show_day(day{2026, time.December, 1})
+	gui.load_day(day{2026, time.December, 1})
 	tester.wait(t)
 	expect("the whole day", true, first, returned)
 	tester.select_times(t, "phone", december(1, 9, 5), december(1, 9, 9))
@@ -208,7 +213,7 @@ func TestFindingWhetherPointsShareASegment(t *testing.T) {
 func TestIsolatingRespectsUnsavedEdits(t *testing.T) {
 	tester := leaving_tester(t)
 	gui := tester.gui
-	gui.show_day(day{2026, time.December, 1})
+	gui.load_day(day{2026, time.December, 1})
 	tester.wait(t)
 	tester.select_times(t, "phone", december(1, 9, 5), december(1, 9, 9))
 	gui.change_selected(true)
@@ -220,7 +225,7 @@ func TestIsolatingRespectsUnsavedEdits(t *testing.T) {
 	// A new point can also join two segments.
 	gui.undo()
 	tester.select_times(t, "phone", december(1, 9, 1))
-	gui.show_day(day{2026, time.December, 1})
+	gui.load_day(day{2026, time.December, 1})
 	tester.wait(t)
 	early, _ := gui.find_shown("phone", december(1, 9, 1).UnixMilli())
 	late, _ := gui.find_shown("phone", december(1, 9, 9).UnixMilli())

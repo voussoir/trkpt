@@ -87,7 +87,12 @@ func (tester *editor_tester) wait(t *testing.T) {
 	t.Helper()
 	wait_until(t, "the database", func() bool {
 		tester.frame()
-		return !tester.gui.source.is_loading() && tester.gui.wanted == nil && !tester.gui.density.snapshot().loading
+		source := tester.gui.source
+		source.mutex.Lock()
+		// It can finish after the frame, and then the result hasn't been used yet.
+		is_busy := source.loading || source.result != nil
+		source.mutex.Unlock()
+		return !is_busy && tester.gui.wanted == nil && !tester.gui.density.snapshot().loading
 	})
 	tester.frame()
 	tester.frame()
@@ -117,8 +122,8 @@ func (tester *editor_tester) drag_with(button pointer.Buttons, from f32.Point, s
 }
 
 const (
-	// The buttons at the top of the Tracks panel, which is 250 wide.
-	test_day_buttons_y = toolbar_height_dp + panel_title_dp + pinned_row_dp*3/2
+	// The buttons at the top of the Days panel, which is 250 wide.
+	test_day_buttons_y = toolbar_height_dp + panel_title_dp + pinned_row_dp/2
 	test_previous_x    = 60
 	test_next_x        = 190
 )

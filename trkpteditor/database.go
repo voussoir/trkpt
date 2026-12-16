@@ -75,6 +75,25 @@ type area struct {
 	west  float64
 }
 
+// contains is whether a place is inside the area. An area can go past the 180th
+// meridian, see split.
+func (bounds area) contains(lat float64, lon float64) bool {
+	for _, part := range bounds.split() {
+		if lat >= part.south && lat <= part.north && lon >= part.west && lon <= part.east {
+			return true
+		}
+	}
+	return false
+}
+
+// is_same_area also accepts nil, for when there is no area.
+func is_same_area(a *area, b *area) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
+}
+
 // database_uri builds an SQLite URI. Building it with net/url means that paths
 // containing characters like ? and # are not mistaken for URI parameters.
 func database_uri(path string, mode string) (string, error) {

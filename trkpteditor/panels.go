@@ -31,6 +31,7 @@ const (
 type panel_id string
 
 const (
+	panel_days       panel_id = "days"
 	panel_tracks     panel_id = "tracks"
 	panel_homepoints panel_id = "homepoints"
 	panel_details    panel_id = "details"

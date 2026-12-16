@@ -2,6 +2,7 @@ package main
 
 import (
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 )
@@ -86,11 +87,11 @@ func TestWhenWasIHere(t *testing.T) {
 		t.Errorf("showing %s", describe_shown(gui))
 	}
 	if gui.view.searched_area == nil || !gui.panels.is_visible(panel_tracks) {
-		t.Error("the area or the list of visits is not showing")
+		t.Error("the area or the list of tracks is not showing")
 	}
 
 	var visits []string
-	for _, value := range gui.visits.visits {
+	for _, value := range gui.found.tracks {
 		visits = append(visits, value.device_id+time.UnixMilli(value.start_time).UTC().Format(" 2 15:04"))
 	}
 	if want := []string{"tablet 5 12:02", "phone 5 12:00", "phone 1 09:00"}; !reflect.DeepEqual(visits, want) {
@@ -101,13 +102,13 @@ func TestWhenWasIHere(t *testing.T) {
 func TestHidingVisits(t *testing.T) {
 	tester := here_tester(t)
 	gui := tester.gui
-	gui.visits.visits[1].is_hidden = true
+	gui.found.tracks[1].is_hidden = true
 	gui.refresh_shown()
 	expect_shown(t, gui, 2, 2)
 
-	gui.set_all_visits_hidden(true)
+	gui.set_all_tracks_hidden(true)
 	expect_shown(t, gui, 0, 0)
-	gui.set_all_visits_hidden(false)
+	gui.set_all_tracks_hidden(false)
 	expect_shown(t, gui, 3, 2)
 }
 
@@ -117,23 +118,29 @@ func TestNarrowingTheTimesNarrowsTheVisits(t *testing.T) {
 	gui.show_times(time_range{december(4, 0, 0).UnixMilli(), december(6, 0, 0).UnixMilli()}, true)
 	tester.wait(t)
 	expect_shown(t, gui, 1, 2)
-	if len(gui.visits.rows) != 2 {
-		t.Errorf("%d visits are listed, want 2", len(gui.visits.rows))
+	if len(gui.found.rows) != 2 {
+		t.Errorf("%d visits are listed, want 2", len(gui.found.rows))
 	}
 	if !gui.is_here() {
 		t.Error("changing the times left When was I here")
 	}
 }
 
-// click_visit clicks a row of the list of visits.
-func (tester *editor_tester) click_visit(row int) {
-	top := toolbar_height_dp + panel_title_dp + 2*pinned_row_dp + visit_header_dp
-	tester.click(120, float32(top)+(float32(row)+0.5)*visit_row_dp)
+// tracks_top is where the Tracks panel begins, below the Days panel.
+func (tester *editor_tester) tracks_top() float32 {
+	_, group := tester.gui.panels.find_group(panel_tracks)
+	return float32(toolbar_height_dp + tester.gui.panels.group_bounds[group].Min.Y)
 }
 
-func (gui *editor) selected_visits() []int {
+// click_track clicks a row of the list of tracks.
+func (tester *editor_tester) click_track(row int) {
+	top := tester.tracks_top() + panel_title_dp + 2*pinned_row_dp + track_header_dp
+	tester.click(120, top+(float32(row)+0.5)*track_row_dp)
+}
+
+func (gui *editor) selected_tracks() []int {
 	var selected []int
-	for index, value := range gui.visits.visits {
+	for index, value := range gui.found.tracks {
 		if value.is_selected {
 			selected = append(selected, index)
 		}
@@ -146,34 +153,35 @@ func TestClickingVisits(t *testing.T) {
 	gui := tester.gui
 	expect := func(name string, points int, visits ...int) {
 		t.Helper()
-		if got := gui.selected_visits(); !reflect.DeepEqual(got, visits) || len(gui.selection.points) != points {
+		if got := gui.selected_tracks(); !reflect.DeepEqual(got, visits) || len(gui.selection.points) != points {
 			t.Errorf("%s: the visits %v and %d points are selected", name, got, len(gui.selection.points))
 		}
 		// Nothing is ever hidden by this.
 		expect_shown(t, gui, 3, 2)
 	}
 	camera := gui.view.camera
-	tester.click_visit(2)
+	tester.click_track(2)
 	expect("the last row", 2, 2)
-	tester.click_visit(0)
+	tester.click_track(0)
 	expect("another", 2, 0)
-	tester.click_visit(0)
+	tester.click_track(0)
 	expect("the same again", 2, 0)
 	if gui.view.camera != camera {
 		t.Error("the map moved, but the visit was already in view")
 	}
 
 	// Previous is earlier, and the list has the latest first.
-	gui.handle_menu(menu_previous_day)
+	buttons_y := tester.tracks_top() + panel_title_dp + pinned_row_dp*3/2
+	gui.handle_menu(menu_previous_track)
 	expect("previous", 1, 1)
-	tester.click(test_previous_x, test_day_buttons_y)
+	tester.click(test_previous_x, buttons_y)
 	expect("previous again", 2, 2)
-	gui.show_previous()
+	gui.step_track(-1)
 	expect("before the first", 2, 2)
-	tester.click(test_next_x, test_day_buttons_y)
+	tester.click(test_next_x, buttons_y)
 	expect("next", 1, 1)
 	gui.deselect()
-	gui.show_next()
+	gui.handle_menu(menu_next_track)
 	expect("continuing after unselecting", 2, 0)
 
 	// Selecting part of a visit doesn't select the visit.
@@ -183,16 +191,16 @@ func TestClickingVisits(t *testing.T) {
 	expect("every point", 2, 2)
 
 	// Unticked ones are skipped, and can't be clicked.
-	gui.visits.visits[1].is_hidden = true
+	gui.found.tracks[1].is_hidden = true
 	gui.refresh_shown()
 	tester.frame()
 	tester.frame()
-	tester.click_visit(1)
-	if got := gui.selected_visits(); !reflect.DeepEqual(got, []int{2}) {
+	tester.click_track(1)
+	if got := gui.selected_tracks(); !reflect.DeepEqual(got, []int{2}) {
 		t.Errorf("clicking an unticked visit selected %v", got)
 	}
-	gui.show_next()
-	if got := gui.selected_visits(); !reflect.DeepEqual(got, []int{0}) {
+	gui.step_track(1)
+	if got := gui.selected_tracks(); !reflect.DeepEqual(got, []int{0}) {
 		t.Errorf("after skipping an unticked visit, %v are selected", got)
 	}
 }
@@ -212,84 +220,163 @@ func TestSelectingAVisitShowsIt(t *testing.T) {
 	}
 	// It's off to the side, so the map only pans.
 	camera.center = world_from_lat_lon(40, 10.1)
-	gui.select_visit(2, false)
+	gui.select_track(2, false)
 	expect_visible("panned away")
 	if camera.zoom != 17 {
 		t.Errorf("the zoom changed to %v", camera.zoom)
 	}
 	// It doesn't fit, so the map zooms out.
 	camera.zoom = 24
-	gui.select_visit(2, false)
+	gui.select_track(2, false)
 	expect_visible("zoomed in")
 	if camera.zoom > 23 {
 		t.Errorf("the zoom is still %v", camera.zoom)
 	}
 }
 
-func TestIsolatingAVisitAndComingBack(t *testing.T) {
+func TestIsolatingLeavesTheArea(t *testing.T) {
 	tester := here_tester(t)
 	gui := tester.gui
-	camera := gui.view.camera
-	gui.visits.visits[1].is_hidden = true
-	gui.refresh_shown()
-	gui.select_visit(2, false)
+	gui.select_track(2, false)
 	gui.isolate_segment()
 	tester.wait(t)
 	// This adds the points before and after, which are outside the area.
 	expect_shown(t, gui, 4, 0)
-	if gui.is_here() || gui.view.searched_area != nil || !gui.can_return_here() {
-		t.Error("the segment is still limited to the area, or the visits were forgotten")
-	}
-	// Looking around doesn't forget the visits.
-	gui.show_times(time_range{december(1, 8, 0).UnixMilli(), december(1, 9, 2).UnixMilli()}, true)
-	tester.wait(t)
-	expect_shown(t, gui, 2, 0)
-
-	// The button is above the list of days.
-	tester.click(120, test_day_buttons_y+pinned_row_dp)
-	if !gui.is_here() || gui.view.searched_area == nil || gui.view.camera != camera || !gui.visits.visits[1].is_hidden {
-		t.Error("the visits are not as they were")
-	}
-	expect_shown(t, gui, 2, 2)
-
-	// Going on to a day does.
-	gui.select_visit(2, false)
-	gui.isolate_segment()
-	tester.wait(t)
-	gui.show_next_day()
-	tester.wait(t)
-	if gui.can_return_here() || gui.is_here() {
-		t.Error("the visits were not forgotten")
+	if gui.is_here() || gui.view.searched_area != nil || len(gui.found.rows) != 1 {
+		t.Errorf("the segment is still limited to the area, or %d tracks are listed", len(gui.found.rows))
 	}
 }
 
-func TestLeavingWhenWasIHere(t *testing.T) {
+// The X is at the right of the first row of the Tracks panel.
+func (tester *editor_tester) click_clear_area() {
+	tester.click(250-pinned_row_dp/2, tester.tracks_top()+panel_title_dp+pinned_row_dp/2)
+}
+
+func TestClearingTheArea(t *testing.T) {
 	tester := here_tester(t)
 	gui := tester.gui
 	// Searching again still goes back to what was there at first.
 	gui.handle_menu(menu_when_was_i_here)
 	tester.wait(t)
 	camera := gui.view.camera
-	// The X is at the right of the line above the visits.
-	tester.click(234, toolbar_height_dp+panel_title_dp+2*pinned_row_dp+visit_header_dp/2)
+	tester.click_clear_area()
 	tester.wait(t)
-	if want := (day{2026, time.December, 5}).times(time.UTC); gui.times != want || gui.is_here() || gui.can_return_here() {
+	if want := (day{2026, time.December, 5}).times(time.UTC); gui.times != want || gui.is_here() {
 		t.Errorf("showing %s", describe_shown(gui))
 	}
 	if gui.view.searched_area != nil || gui.view.camera != camera {
 		t.Error("the outline is still there, or the map moved")
 	}
 	expect_shown(t, gui, 1, 2)
+
+	// Without an area, the same place is a part of the first button.
+	tester.click_clear_area()
+	tester.wait(t)
+	if !gui.is_here() {
+		t.Fatal("the button didn't search")
+	}
+	// A range that was chosen since the search is kept.
+	gui.show_day(day{2026, time.December, 1})
+	tester.frame()
+	expect_shown(t, gui, 2, 0)
+	tester.click_clear_area()
+	tester.wait(t)
+	if want := (day{2026, time.December, 1}).times(time.UTC); gui.times != want || gui.is_here() {
+		t.Errorf("after choosing a day, showing %s", describe_shown(gui))
+	}
+	expect_shown(t, gui, 4, 0)
 }
 
-func TestChoosingADayLeavesWhenWasIHere(t *testing.T) {
+func TestDaysDuringWhenWasIHere(t *testing.T) {
 	tester := here_tester(t)
-	tester.gui.show_day(day{2026, time.December, 3})
-	tester.wait(t)
-	expect_shown(t, tester.gui, 1, 0)
-	if tester.gui.is_here() {
-		t.Error("still limited to the area")
+	gui := tester.gui
+	listed := func() map[int]int {
+		tester.frame()
+		totals := make(map[int]int)
+		for _, row := range gui.days.rows {
+			totals[row.day.date] = row.total
+		}
+		return totals
 	}
+	// The 3rd was somewhere else, and only half of the 1st was here.
+	if got := listed(); !reflect.DeepEqual(got, map[int]int{1: 2, 5: 3}) {
+		t.Errorf("the days are %v", got)
+	}
+	expect := func(name string, date int, phone int, tablet int) {
+		t.Helper()
+		tester.frame()
+		if want := (day{2026, time.December, date}).times(time.UTC); gui.times != want || !gui.is_here() {
+			t.Errorf("%s: showing %s", name, describe_shown(gui))
+		}
+		expect_shown(t, gui, phone, tablet)
+	}
+	everything := gui.times
+	camera := gui.view.camera
+	// The first row is for every day.
+	first_row := float32(test_day_buttons_y + pinned_row_dp/2 + day_row_dp/2)
+	tester.click(100, first_row+2*day_row_dp)
+	expect("the last row", 1, 2, 0)
+	if len(gui.found.rows) != 1 || gui.view.camera != camera {
+		t.Errorf("%d tracks are listed, or the map moved", len(gui.found.rows))
+	}
+	if got := listed(); len(got) != 2 {
+		t.Errorf("after choosing one, the days are %v", got)
+	}
+	tester.click(test_next_x, test_day_buttons_y)
+	expect("next", 5, 1, 2)
+	tester.click(test_next_x, test_day_buttons_y)
+	expect("after the last", 5, 1, 2)
+	gui.show_previous_day()
+	expect("previous", 1, 2, 0)
+	tester.click(100, first_row)
+	if gui.times != everything {
+		t.Errorf("every day is %s", describe_shown(gui))
+	}
+	gui.show_previous_day()
+	expect("previous from every day", 5, 1, 2)
+
+	// Erasing everything from a day removes it.
+	gui.choose_times(everything)
+	gui.select_track(2, false)
+	gui.change_selected(true)
+	if got := listed(); !reflect.DeepEqual(got, map[int]int{5: 3}) {
+		t.Errorf("after erasing, the days are %v", got)
+	}
+	gui.undo()
+	gui.devices[0].is_visible = false
+	gui.refresh_shown()
+	if got := listed(); !reflect.DeepEqual(got, map[int]int{5: 2}) {
+		t.Errorf("with the phone hidden, the days are %v", got)
+	}
+}
+
+func TestEveryRangeHasTracks(t *testing.T) {
+	tester := leaving_tester(t)
+	gui := tester.gui
+	gui.load_day(day{2026, time.December, 1})
+	tester.wait(t)
+	// The phone never stopped, and the tablet was only there for a moment.
+	if len(gui.found.rows) != 2 {
+		t.Fatalf("%d tracks are listed, want 2", len(gui.found.rows))
+	}
+	phone := slices.IndexFunc(gui.found.tracks, func(value found_track) bool { return value.device_id == "phone" })
+	gui.select_track(phone, false)
+	if gui.selection.count(false) != 8 || !gui.selection.is_one_segment {
+		t.Errorf("%d points are selected", gui.selection.count(false))
+	}
+
+	// Unticking works for days too, and lasts while the track is in the range.
+	gui.found.tracks[phone].is_hidden = true
+	gui.refresh_shown()
+	expect_shown(t, gui, 0, 1)
+	gui.show_times(time_range{december(1, 9, 0).UnixMilli(), december(3, 0, 0).UnixMilli()}, false)
+	tester.wait(t)
+	expect_shown(t, gui, 1, 1)
+	gui.load_day(day{2026, time.December, 2})
+	tester.wait(t)
+	gui.load_day(day{2026, time.December, 1})
+	tester.wait(t)
+	expect_shown(t, gui, 8, 1)
 }
 
 func TestNoPointsHereKeepsTheView(t *testing.T) {
@@ -337,8 +424,8 @@ func TestAreasAcrossThe180thMeridian(t *testing.T) {
 	tester.gui.when_was_i_here()
 	tester.wait(t)
 	expect_shown(t, tester.gui, 3, 0)
-	if len(tester.gui.visits.visits) != 1 {
-		t.Errorf("there are %d visits, want 1", len(tester.gui.visits.visits))
+	if len(tester.gui.found.tracks) != 1 {
+		t.Errorf("there are %d visits, want 1", len(tester.gui.found.tracks))
 	}
 }
 
@@ -475,25 +562,25 @@ func TestSteppingScrollsTheVisits(t *testing.T) {
 	tester.frame()
 	gui.when_was_i_here()
 	tester.wait(t)
-	list := &gui.visits.list
+	list := &gui.found.list
 	expect_visible := func(row int) {
 		t.Helper()
 		tester.frame()
 		tester.frame()
-		top := row*visit_row_dp - (list.Position.First*visit_row_dp + list.Position.Offset)
-		if top < 0 || top+visit_row_dp > list.view_height {
+		top := row*track_row_dp - (list.Position.First*track_row_dp + list.Position.Offset)
+		if top < 0 || top+track_row_dp > list.view_height {
 			t.Errorf("row %d is at %d, in a list %d high", row, top, list.view_height)
 		}
 	}
 	for row := range 30 {
-		gui.show_previous()
-		if got := gui.selected_visits(); !reflect.DeepEqual(got, []int{row}) {
+		gui.step_track(-1)
+		if got := gui.selected_tracks(); !reflect.DeepEqual(got, []int{row}) {
 			t.Fatalf("%v are selected, want %d", got, row)
 		}
 		expect_visible(row)
 	}
 	for row := 28; row >= 0; row-- {
-		gui.show_next()
+		gui.step_track(1)
 		expect_visible(row)
 	}
 }

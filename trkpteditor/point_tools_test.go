@@ -170,7 +170,7 @@ func TestInterpolating(t *testing.T) {
 	if !ok || added.time != december(1, 9, 2).UnixMilli() || !close_to(added.lat, 40.00015, 1e-9) || added.id >= 0 {
 		t.Fatalf("the new point is %+v", added)
 	}
-	if count := gui.visits.visits[2].count; count != 3 {
+	if count := gui.found.tracks[2].count; count != 3 {
 		t.Errorf("the visit has %d points, want 3", count)
 	}
 
@@ -493,13 +493,13 @@ func TestAddedPointsFollowTheView(t *testing.T) {
 	if _, err := gui.interpolate(gui.shown[0].points[0], gui.shown[0].points[1]); err != nil {
 		t.Fatal(err)
 	}
-	gui.visits.visits[2].is_hidden = true
+	gui.found.tracks[2].is_hidden = true
 	gui.refresh_shown()
 	expect_shown(t, gui, 1, 2)
-	gui.show_day(day{2026, time.December, 1})
+	gui.load_day(day{2026, time.December, 1})
 	tester.wait(t)
 	expect_shown(t, gui, 5, 0)
-	gui.show_day(day{2026, time.December, 3})
+	gui.load_day(day{2026, time.December, 3})
 	tester.wait(t)
 	expect_shown(t, gui, 1, 0)
 	// Only the new point is in this range.

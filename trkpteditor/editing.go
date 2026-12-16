@@ -57,8 +57,8 @@ func (gui *editor) set_tool(tool map_tool) {
 	gui.view.cancel()
 	gui.pairing = nil
 	gui.view.tool = tool
-	// The visits that are completely erased are only listed for restoring.
-	gui.update_visit_rows()
+	// The tracks that are completely erased are only listed for restoring.
+	gui.update_track_rows()
 }
 
 func (gui *editor) continue_stroke(from world_point, to world_point, radius float64) {
@@ -120,7 +120,7 @@ func (gui *editor) after_edit(step edit_step) {
 		gui.refresh_homepoints()
 	}
 	if len(step.points) > 0 {
-		gui.count_visits()
+		gui.count_tracks()
 		gui.refresh_shown()
 	}
 	gui.update_title()
@@ -140,14 +140,14 @@ func (gui *editor) redo() {
 	}
 }
 
-func (gui *editor) count_visits() {
-	panel := &gui.visits
-	if panel.here == nil {
+func (gui *editor) count_tracks() {
+	panel := &gui.found
+	if gui.current == nil {
 		return
 	}
-	for index := range panel.visits {
-		value := &panel.visits[index]
-		points := panel.here.tracks[value.track].points[value.first:value.last]
+	for index := range panel.tracks {
+		value := &panel.tracks[index]
+		points := gui.current.tracks[value.track].points[value.first:value.last]
 		value.count = 0
 		for position := range points {
 			if !gui.edits.is_deleted(&points[position]) {
@@ -254,7 +254,7 @@ func (gui *editor) finish_save(result save_result, total int, afterwards func())
 	if gui.density.snapshot().loading {
 		gui.adjust_density_for_unsaved()
 	}
-	gui.count_visits()
+	gui.count_tracks()
 	gui.refresh_homepoints()
 	gui.refresh_shown()
 	gui.update_title()
@@ -281,7 +281,6 @@ func (gui *editor) adjust_density_for_unsaved() {
 
 // reload reads what is showing again, for when it's out of date.
 func (gui *editor) reload() {
-	gui.forget_visits()
 	gui.wanted = &wanted_times{times: gui.times}
 }
 

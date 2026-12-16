@@ -165,7 +165,7 @@ func TestExportWritesWhatIsShowing(t *testing.T) {
 	}
 	// A locked device is still exported, but a hidden visit is not.
 	gui.devices[1].is_locked = true
-	gui.visits.visits[1].is_hidden = true
+	gui.found.tracks[1].is_hidden = true
 	gui.refresh_shown()
 	gui.handle_menu(menu_export)
 	if want := map[string]int{"phone": 2, "tablet": 2}; !reflect.DeepEqual(exported, want) {
@@ -179,7 +179,7 @@ func TestExportWritesWhatIsShowing(t *testing.T) {
 		t.Errorf("the notice is %q", gui.notice)
 	}
 
-	gui.set_all_visits_hidden(true)
+	gui.set_all_tracks_hidden(true)
 	tester.frame()
 	if tester.enabled[menu_export] {
 		t.Error("Export is enabled with nothing to export")

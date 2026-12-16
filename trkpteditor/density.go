@@ -282,6 +282,17 @@ func (snapshot density_snapshot) counts_of(device_id string) []density_count {
 	return nil
 }
 
+// add counts one more point. They must be added in order.
+func (snapshot *density_snapshot) add(device int, moment int64) {
+	counts := snapshot.counts[device]
+	number := moment / density_bucket
+	if len(counts) == 0 || counts[len(counts)-1].number != number {
+		counts = append(counts, density_count{number: number})
+	}
+	counts[len(counts)-1].count++
+	snapshot.counts[device] = counts
+}
+
 // days lists every day with points, latest first. Hidden devices don't count.
 func (snapshot density_snapshot) days(location *time.Location, hidden map[string]bool) []day_summary {
 	found := make(map[day]*day_summary)

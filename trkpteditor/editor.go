@@ -22,6 +22,8 @@ const (
 	// Buttons that stay at the top of a panel while its list scrolls.
 	pinned_row_dp        = 32
 	toolbar_separator_dp = 22
+	// How much of the left side the days have, with the tracks below them.
+	days_weight = 0.4
 )
 
 // A device_layer is how one device is shown, like a layer in a drawing program.
@@ -102,18 +104,22 @@ type editor struct {
 	// A database was opened on purpose, so unsaved changes have been dealt with.
 	is_opening bool
 
-	previous_button widget.Clickable
-	next_button     widget.Clickable
+	previous_day_button   widget.Clickable
+	next_day_button       widget.Clickable
+	previous_track_button widget.Clickable
+	next_track_button     widget.Clickable
 
 	days       days_panel
-	visits     visits_panel
+	found      tracks_panel
 	homepoints homepoints_panel
 	details    details_panel
 	timeline   timeline
 
-	here_button   widget.Clickable
-	return_button widget.Clickable
-	// The range to go back to after the latest "When was I here".
+	here_button       widget.Clickable
+	clear_area_button widget.Clickable
+	// The range from before "When was I here", and the one from before a search that
+	// hasn't finished.
+	before_search time_range
 	searched_from time_range
 
 	zones       zones_panel
@@ -156,7 +162,6 @@ func new_editor(view *map_view, source *loader, density *density_index, shaper *
 	view.on_lasso = gui.end_lasso
 	view.on_right_click = gui.right_click_map
 	view.layout_controls = gui.layout_tool_controls
-	gui.forget_visits()
 	gui.add_panels()
 	gui.panels.changed = gui.settings_changed
 	view.on_click = gui.click_map
@@ -164,6 +169,7 @@ func new_editor(view *map_view, source *loader, density *density_index, shaper *
 }
 
 func (gui *editor) add_panels() {
+	gui.panels.add(panel_days, "Days", 240, 320, gui.layout_days_panel)
 	gui.panels.add(panel_tracks, "Tracks", 260, 360, gui.layout_tracks_panel)
 	gui.panels.add(panel_homepoints, "Homepoints", 260, 260, gui.layout_homepoints_panel)
 	gui.panels.add(panel_details, "Details", 260, 320, gui.layout_details_panel)
@@ -179,7 +185,8 @@ func (gui *editor) add_panels() {
 func (gui *editor) reset_panels() {
 	gui.panels.floating = nil
 	gui.panels.left = dock{Size: 250, Groups: []*dock_group{
-		{Panels: []panel_id{panel_tracks, panel_homepoints}, Active: panel_tracks, Weight: 1},
+		{Panels: []panel_id{panel_days, panel_homepoints}, Active: panel_days, Weight: days_weight},
+		{Panels: []panel_id{panel_tracks}, Active: panel_tracks, Weight: 1 - days_weight},
 	}}
 	gui.panels.right = dock{Size: 250, Groups: []*dock_group{
 		{Panels: []panel_id{panel_details}, Active: panel_details, Weight: 1},
@@ -240,15 +247,32 @@ func (gui *editor) load_times(times time_range, should_fit bool) {
 }
 
 func (gui *editor) show_day(chosen day) {
-	gui.leave_trip()
-	gui.load_times(chosen.times(gui.location), true)
+	gui.choose_times(chosen.times(gui.location))
 }
 
-// leave_trip forgets the visits after isolating one of their segments, because the
-// user has gone on to something else.
-func (gui *editor) leave_trip() {
-	if gui.can_return_here() {
-		gui.forget_visits()
+// choose_times is for choosing a whole range at once. During "When was I here", this
+// narrows or widens it without leaving the area, and only moves the map if that's
+// needed to see what was found.
+func (gui *editor) choose_times(times time_range) {
+	if !gui.is_here() {
+		gui.load_times(times, true)
+		return
+	}
+	before := gui.times
+	gui.show_times(times, false)
+	gui.show_on_timeline(times, before)
+	if camera := &gui.view.camera; !gui.view.tracks.is_empty() {
+		camera.bring_into_view(gui.view.tracks.bounds, fit_margin_dp*camera.density)
+	}
+}
+
+// show_on_timeline moves the timeline to show a new range. It stays where it is if the
+// range is already in view, and is as long as the one before it.
+func (gui *editor) show_on_timeline(times time_range, before time_range) {
+	window := gui.timeline.window
+	is_inside := times.start >= window.start && times.end <= window.end
+	if !is_inside || times.end-times.start != before.end-before.start {
+		gui.timeline.show(times)
 	}
 }
 
@@ -256,7 +280,12 @@ func (gui *editor) show_previous_day() {
 	if gui.current == nil {
 		return
 	}
-	gui.leave_trip()
+	if gui.is_here() {
+		if found, ok := gui.find_day_here(-1); ok {
+			gui.show_day(found)
+		}
+		return
+	}
 	gui.problem = ""
 	gui.wanted = nil
 	gui.source.open_previous_day(gui.current.path, gui.times.start, gui.hidden_devices(), gui.location)
@@ -266,7 +295,12 @@ func (gui *editor) show_next_day() {
 	if gui.current == nil {
 		return
 	}
-	gui.leave_trip()
+	if gui.is_here() {
+		if found, ok := gui.find_day_here(1); ok {
+			gui.show_day(found)
+		}
+		return
+	}
 	gui.problem = ""
 	gui.wanted = nil
 	gui.source.open_next_day(gui.current.path, gui.times.end, gui.hidden_devices(), gui.location)
@@ -274,6 +308,11 @@ func (gui *editor) show_next_day() {
 
 // has_neighbors is whether there are other days to go to in each direction.
 func (gui *editor) has_neighbors() (has_previous bool, has_next bool) {
+	if gui.is_here() {
+		_, has_previous = gui.find_day_here(-1)
+		_, has_next = gui.find_day_here(1)
+		return has_previous, has_next
+	}
 	snapshot := gui.density.snapshot()
 	if snapshot.loading {
 		// This doesn't know about hidden devices, but it's available right away.
@@ -317,12 +356,15 @@ func (gui *editor) handle_result(result *load_result) {
 	is_new := is_opening || gui.current == nil || gui.current.path != result.view.path
 	was_changed := !is_new && result.view.fingerprint != gui.fingerprint
 	gui.fingerprint = result.view.fingerprint
-	was_here := gui.is_here()
+	// The same search, or another range of times, keeps what was unticked.
+	var hidden []hidden_track
+	if !is_new && is_same_area(gui.current.area, result.view.area) {
+		hidden = gui.found.hidden_tracks()
+	}
 	gui.current = result.view
 	if is_new {
 		gui.edits = new_edit_log()
 		gui.devices = nil
-		gui.forget_visits()
 		gui.deselect()
 		gui.density.start(result.view.path)
 		gui.update_title()
@@ -330,29 +372,27 @@ func (gui *editor) handle_result(result *load_result) {
 		// Another program has written to the file. What was just read is up to
 		// date, but nothing from before is.
 		gui.edits.forget_saved()
-		gui.forget_visits()
 		gui.density.start(result.view.path)
 		gui.adjust_density_for_unsaved()
-	} else if was_here && result.view.area == nil && !result.view.is_trip {
-		gui.forget_visits()
 	}
 	gui.update_devices(result.view.device_ids)
 	if gui.wanted == nil {
 		gui.times = result.view.times
 	}
 	gui.refresh_homepoints()
+	gui.list_tracks(hidden)
 	if result.view.area != nil {
-		gui.receive_visits(result.view)
+		gui.before_search = gui.searched_from
+		gui.panels.show(panel_tracks)
 		gui.timeline.show(gui.times)
 	}
 	gui.refresh_shown()
 	if result.view.should_fit {
 		gui.view.fit_requested = true
-		// Keep the timeline where it is if the new range is already in view.
-		window := gui.timeline.window
-		is_inside := gui.times.start >= window.start && gui.times.end <= window.end
-		if is_new || !is_inside || gui.times.end-gui.times.start != was_shown.end-was_shown.start {
+		if is_new {
 			gui.timeline.show(gui.times)
+		} else {
+			gui.show_on_timeline(gui.times, was_shown)
 		}
 	}
 }
@@ -391,10 +431,7 @@ func (gui *editor) refresh_shown() {
 				if loaded.device_index != device_index {
 					continue
 				}
-				track.points = loaded.points
-				if gui.is_here() {
-					track.points = gui.visits.visible_points(index, track.points)
-				}
+				track.points = gui.found.visible_points(index, loaded.points)
 			}
 			track.points = filter_times(track.points, gui.times)
 			track.points = with_added(track.points, gui.visible_added(device.device_id))
@@ -429,7 +466,7 @@ func (gui *editor) absences(device_id string) []int64 {
 func (gui *editor) visible_added(device_id string) []trkpt {
 	var visible []trkpt
 	for _, point := range gui.edits.added_points(device_id) {
-		if gui.times.contains(point.time) && (!gui.is_here() || gui.visits.is_visible_at(device_id, point.time)) {
+		if gui.is_added_visible(&point) {
 			visible = append(visible, point)
 		}
 	}
@@ -590,6 +627,8 @@ func (gui *editor) update_menu() {
 	gui.set_menu_checked(menu_restore, gui.view.tool == tool_restore)
 	gui.set_menu_enabled(menu_previous_day, gui.current != nil)
 	gui.set_menu_enabled(menu_next_day, gui.current != nil)
+	gui.set_menu_enabled(menu_previous_track, gui.current != nil)
+	gui.set_menu_enabled(menu_next_track, gui.current != nil)
 	gui.set_menu_enabled(menu_when_was_i_here, gui.current != nil)
 	for action, id := range menu_panels {
 		gui.set_menu_checked(action, gui.panels.is_open(id))
@@ -660,9 +699,13 @@ func (gui *editor) handle_menu(action menu_action) {
 	case menu_fit_track:
 		gui.view.fit_requested = true
 	case menu_previous_day:
-		gui.show_previous()
+		gui.show_previous_day()
 	case menu_next_day:
-		gui.show_next()
+		gui.show_next_day()
+	case menu_previous_track:
+		gui.step_track(-1)
+	case menu_next_track:
+		gui.step_track(1)
 	case menu_when_was_i_here:
 		gui.when_was_i_here()
 	case menu_dark_mode:

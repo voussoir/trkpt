@@ -160,11 +160,11 @@ func TestTheBrushOnlyTouchesWhatItShould(t *testing.T) {
 
 	// The visit at 12:00 on the 5th.
 	tester = erasing_tester(t)
-	tester.gui.visits.visits[1].is_hidden = true
+	tester.gui.found.tracks[1].is_hidden = true
 	tester.gui.refresh_shown()
 	everything(tester)
-	tester.gui.set_all_visits_hidden(false)
-	tester.gui.visits.visits[1].is_hidden = false
+	tester.gui.set_all_tracks_hidden(false)
+	tester.gui.found.tracks[1].is_hidden = false
 	tester.gui.refresh_shown()
 	expect_shown(t, tester.gui, 1, 0)
 
@@ -190,15 +190,15 @@ func TestRestoring(t *testing.T) {
 	gui.view.brush_radius = largest_brush
 	tester.drag(tester.on_map(40, 10), tester.on_map(40.0001, 10))
 	expect_shown(t, gui, 0, 0)
-	if len(gui.visits.rows) != 0 {
-		t.Errorf("%d erased visits are listed", len(gui.visits.rows))
+	if len(gui.found.rows) != 0 {
+		t.Errorf("%d erased tracks are listed", len(gui.found.rows))
 	}
 
 	gui.set_tool(tool_restore)
 	gui.view.brush_radius = 5
 	tester.frame()
-	if len(gui.visits.rows) != 3 || len(gui.view.erased.dots) != 5 {
-		t.Errorf("%d visits and %d points can be restored", len(gui.visits.rows), len(gui.view.erased.dots))
+	if len(gui.found.rows) != 3 || len(gui.view.erased.dots) != 5 {
+		t.Errorf("%d tracks and %d points can be restored", len(gui.found.rows), len(gui.view.erased.dots))
 	}
 	tester.drag(tester.on_map(40.0002, 10), tester.on_map(40.0002, 10.00001))
 	expect_shown(t, gui, 1, 0)
@@ -313,6 +313,8 @@ func TestToolKeys(t *testing.T) {
 func TestErasingUpdatesTheDays(t *testing.T) {
 	tester := erasing_tester(t)
 	gui := tester.gui
+	gui.load_times(time_range{december(1, 0, 0).UnixMilli(), december(6, 0, 0).UnixMilli()}, false)
+	tester.wait(t)
 	totals := func() map[int]int {
 		gui.update_days()
 		found := make(map[int]int)
@@ -339,9 +341,9 @@ func TestEditsSurviveChangingTheView(t *testing.T) {
 	tester := erasing_tester(t)
 	gui := tester.gui
 	tester.drag(tester.on_map(40.0002, 10), tester.on_map(40.0002, 10))
-	gui.show_day(day{2026, time.December, 3})
+	gui.load_day(day{2026, time.December, 3})
 	tester.wait(t)
-	gui.show_day(day{2026, time.December, 1})
+	gui.load_day(day{2026, time.December, 1})
 	tester.wait(t)
 	expect_shown(t, gui, 3, 0)
 	gui.undo()
@@ -396,7 +398,7 @@ func TestSavedPointsStaySavedAfterReloading(t *testing.T) {
 	gui := tester.gui
 	tester.drag(tester.on_map(40.0003, 10), tester.on_map(40.00007, 9.99999))
 	gui.save(false, func() {})
-	gui.show_day(day{2026, time.December, 1})
+	gui.load_day(day{2026, time.December, 1})
 	tester.wait(t)
 	expect_shown(t, gui, 2, 0)
 	if gui.has_unsaved() {

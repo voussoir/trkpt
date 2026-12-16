@@ -18,7 +18,7 @@ func new_panels_tester(t *testing.T) *editor_tester {
 	tester := new_editor_tester(t)
 	tester.gui.panels.left.Groups = []*dock_group{
 		{Panels: []panel_id{panel_homepoints}, Active: panel_homepoints, Weight: 0.3},
-		{Panels: []panel_id{panel_tracks}, Active: panel_tracks, Weight: 0.7},
+		{Panels: []panel_id{panel_days}, Active: panel_days, Weight: 0.7},
 	}
 	tester.gui.panels.right.Groups = nil
 	tester.gui.panels.bottom.Groups = nil
@@ -49,7 +49,7 @@ func TestDraggingAPanelOutMakesItFloat(t *testing.T) {
 	panels := tester.gui.panels
 	tester.drag(f32.Pt(60, test_panels_top+14), f32.Pt(80, test_panels_top+20), f32.Pt(500, 300))
 
-	expect_dock(t, "left", panels.left, []panel_id{panel_tracks})
+	expect_dock(t, "left", panels.left, []panel_id{panel_days})
 	if !reflect.DeepEqual(panels.floating, []panel_id{panel_homepoints}) {
 		t.Fatalf("%v is floating", panels.floating)
 	}
@@ -84,11 +84,11 @@ func TestDocking(t *testing.T) {
 		right  [][]panel_id
 		bottom [][]panel_id
 	}{
-		{"empty side", f32.Pt(990, 300), [][]panel_id{{panel_tracks}}, [][]panel_id{{panel_homepoints}}, nil},
-		{"as a tab", f32.Pt(100, test_panels_top+10), [][]panel_id{{panel_tracks, panel_homepoints}}, nil, nil},
-		{"above", f32.Pt(100, test_panels_top+100), [][]panel_id{{panel_homepoints}, {panel_tracks}}, nil, nil},
-		{"bottom", f32.Pt(500, 590), [][]panel_id{{panel_tracks}}, nil, [][]panel_id{{panel_homepoints}}},
-		{"below", f32.Pt(100, 560), [][]panel_id{{panel_tracks}, {panel_homepoints}}, nil, nil},
+		{"empty side", f32.Pt(990, 300), [][]panel_id{{panel_days}}, [][]panel_id{{panel_homepoints}}, nil},
+		{"as a tab", f32.Pt(100, test_panels_top+10), [][]panel_id{{panel_days, panel_homepoints}}, nil, nil},
+		{"above", f32.Pt(100, test_panels_top+100), [][]panel_id{{panel_homepoints}, {panel_days}}, nil, nil},
+		{"bottom", f32.Pt(500, 590), [][]panel_id{{panel_days}}, nil, [][]panel_id{{panel_homepoints}}},
+		{"below", f32.Pt(100, 560), [][]panel_id{{panel_days}, {panel_homepoints}}, nil, nil},
 	} {
 		tester := new_panels_tester(t)
 		tester.drag(f32.Pt(60, test_panels_top+14), middle, example.drop)
@@ -118,7 +118,7 @@ func TestClosingAndReopeningAPanel(t *testing.T) {
 	if !tester.gui.panels.is_open(panel_homepoints) || !tester.checked[menu_homepoints] {
 		t.Error("the menu did not open the panel again")
 	}
-	expect_dock(t, "left", tester.gui.panels.left, []panel_id{panel_homepoints}, []panel_id{panel_tracks})
+	expect_dock(t, "left", tester.gui.panels.left, []panel_id{panel_homepoints}, []panel_id{panel_days})
 }
 
 func TestHidePanelsGivesTheMapTheWindow(t *testing.T) {

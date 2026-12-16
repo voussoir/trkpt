@@ -20,8 +20,11 @@ const (
 	menu_fit_track
 	menu_previous_day
 	menu_next_day
+	menu_previous_track
+	menu_next_track
 	menu_hide_panels
 	menu_timeline
+	menu_days
 	menu_tracks
 	menu_homepoints
 	menu_details
@@ -49,6 +52,7 @@ const (
 
 // menu_panels are the items that show and hide panels.
 var menu_panels = map[menu_action]panel_id{
+	menu_days:       panel_days,
 	menu_tracks:     panel_tracks,
 	menu_homepoints: panel_homepoints,
 	menu_details:    panel_details,
@@ -112,10 +116,13 @@ func application_menus(include_quit bool) []menu {
 		{action: menu_zoom_out, label: "Zoom &out", shortcut: "-"},
 		{action: menu_fit_track, label: "&Fit track", shortcut: "0"},
 		menu_separator,
-		{action: menu_previous_day, label: "&Previous day or visit", shortcut: "["},
-		{action: menu_next_day, label: "&Next day or visit", shortcut: "]"},
+		{action: menu_previous_day, label: "Previous da&y"},
+		{action: menu_next_day, label: "Ne&xt day"},
+		{action: menu_previous_track, label: "&Previous track", shortcut: "["},
+		{action: menu_next_track, label: "&Next track", shortcut: "]"},
 		{action: menu_when_was_i_here, label: "&When was I here", shortcut: "L"},
 		menu_separator,
+		{action: menu_days, label: "&Days"},
 		{action: menu_tracks, label: "Tr&acks"},
 		{action: menu_homepoints, label: "Ho&mepoints"},
 		{action: menu_details, label: "Detai&ls"},

@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"gioui.org/f32"
@@ -85,28 +86,50 @@ func TestResetPanels(t *testing.T) {
 	}
 }
 
-func TestSettingsFromWhenDaysAndVisitsWereSeparate(t *testing.T) {
-	const size = `"x": 60, "y": 40, "width": 300, "height": 320`
+func TestSettingsFromOlderVersions(t *testing.T) {
 	for _, example := range []struct {
 		name          string
-		days, visits  bool
+		panels        string
 		left          string
 		floating      string
-		want_left     []panel_id
+		want_left     [][]panel_id
 		want_floating []panel_id
-		want_open     bool
 	}{
-		{"together", true, false, `"days", "visits", "homepoints"`, ``, []panel_id{panel_tracks, panel_homepoints}, nil, true},
-		{"only visits", false, true, `"homepoints", "visits"`, `"days"`, []panel_id{panel_homepoints, panel_tracks}, nil, true},
-		{"floating", true, true, `"homepoints"`, `"visits", "days"`, []panel_id{panel_homepoints}, []panel_id{panel_tracks}, true},
-		{"closed", false, false, `"homepoints", "days"`, `"visits"`, []panel_id{panel_homepoints, panel_tracks}, nil, false},
+		{
+			"days and visits as tabs", `"days", "visits"`, `["days", "visits", "homepoints"]`, ``,
+			[][]panel_id{{panel_days, panel_homepoints}, {panel_tracks}}, nil,
+		},
+		{
+			"tracks without days", `"tracks"`, `["tracks", "homepoints"]`, ``,
+			[][]panel_id{{panel_days, panel_homepoints}, {panel_tracks}}, nil,
+		},
+		{
+			"tracks alone", `"tracks"`, `["tracks"]`, `"homepoints"`,
+			[][]panel_id{{panel_days}, {panel_tracks}}, []panel_id{panel_homepoints},
+		},
+		{
+			"visits floating", `"days", "visits"`, `["homepoints", "days"]`, `"visits"`,
+			[][]panel_id{{panel_homepoints, panel_days}}, []panel_id{panel_tracks},
+		},
+		{
+			"days floating", `"days", "visits"`, `["homepoints", "visits"]`, `"days"`,
+			[][]panel_id{{panel_homepoints}, {panel_tracks}}, []panel_id{panel_days},
+		},
+		{
+			"already current", `"days", "tracks"`, `["tracks", "days", "homepoints"]`, ``,
+			[][]panel_id{{panel_tracks, panel_days, panel_homepoints}}, nil,
+		},
 	} {
+		var states []string
+		for _, name := range strings.Split(example.panels, ", ") {
+			states = append(states, name+`: {"is_open": true, "x": 60, "y": 40, "width": 300, "height": 320}`)
+		}
 		path := filepath.Join(t.TempDir(), "settings.json")
 		old := fmt.Sprintf(`{
-			"panels": {"days": {"is_open": %v, %s}, "visits": {"is_open": %v, %s}},
-			"left_dock": {"size": 310, "groups": [{"panels": [%s], "active": "visits", "weight": 1}]},
+			"panels": {%s},
+			"left_dock": {"size": 310, "groups": [{"panels": %s, "active": "visits", "weight": 1}]},
 			"floating": [%s]
-		}`, example.days, size, example.visits, size, example.left, example.floating)
+		}`, strings.Join(states, ", "), example.left, example.floating)
 		if err := os.WriteFile(path, []byte(old), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -114,14 +137,16 @@ func TestSettingsFromWhenDaysAndVisitsWereSeparate(t *testing.T) {
 		tester.gui.apply_settings(load_settings(path))
 		tester.frame()
 		panels := tester.gui.panels
-		if got := panels.left.Groups[0].Panels; !reflect.DeepEqual(got, example.want_left) {
-			t.Errorf("%s: the left dock has %v", example.name, got)
-		}
+		expect_dock(t, example.name+": left", panels.left, example.want_left...)
 		if !reflect.DeepEqual(panels.floating, example.want_floating) {
 			t.Errorf("%s: %v is floating", example.name, panels.floating)
 		}
-		if panels.is_open(panel_tracks) != example.want_open || panels.panels[panel_tracks].state.Width != 300 {
-			t.Errorf("%s: Tracks has %+v", example.name, panels.panels[panel_tracks].state)
+		total := float32(0)
+		for _, group := range panels.left.Groups {
+			total += group.Weight
+		}
+		if !close_to(float64(total), 1, 0.001) || panels.panels[panel_tracks].state.Width != 300 {
+			t.Errorf("%s: the weights add up to %v", example.name, total)
 		}
 	}
 }
@@ -154,9 +179,9 @@ func TestSettingsFromBeforeTheTimelineWasAPanel(t *testing.T) {
 		tester.gui.apply_settings(load_settings(path))
 		tester.frame()
 		panels := tester.gui.panels
-		expect_dock(t, "left", panels.left, []panel_id{panel_tracks, panel_homepoints})
+		expect_dock(t, "left", panels.left, []panel_id{panel_days, panel_homepoints}, []panel_id{panel_tracks})
 		expect_dock(t, "bottom", panels.bottom, []panel_id{panel_timeline})
-		if panels.left.Size != 310 || panels.left.Groups[0].Active != panel_tracks {
+		if panels.left.Size != 310 || panels.left.Groups[0].Active != panel_days {
 			t.Errorf("the left dock is %v wide and shows %s", panels.left.Size, panels.left.Groups[0].Active)
 		}
 		if !reflect.DeepEqual(panels.floating, []panel_id{panel_details}) {
