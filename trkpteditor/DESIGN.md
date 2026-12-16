@@ -109,7 +109,7 @@ Changing what's shown never discards unsaved edits.
 
 ## Map
 
-- Drag to pan, scroll to zoom at the cursor, double-click to zoom in. Holding Space pans while another tool is active.
+- Drag to pan, scroll to zoom at the cursor, double-click to zoom in. With any tool, dragging with the right or middle button also pans, and so does dragging while holding Space.
 - The start and end of each segment are marked, and lines break at gaps over 5 minutes.
 - Individual points can be selected from zoom 16, as in trkpt. The eraser works at any zoom.
 - The accuracy filter starts at 30 m, trkpt's default. Points it hides can't be edited.

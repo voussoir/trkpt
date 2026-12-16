@@ -91,14 +91,36 @@ func TestDraggingPansTheMap(t *testing.T) {
 	}
 }
 
-func TestRightButtonDoesNotPan(t *testing.T) {
-	tester := new_map_tester(t)
-	before := tester.view.camera.center
-	tester.mouse(pointer.Press, pointer.ButtonSecondary, 400, 300)
-	tester.mouse(pointer.Move, pointer.ButtonSecondary, 500, 300)
-	tester.mouse(pointer.Release, 0, 500, 300)
-	if tester.view.camera.center != before {
-		t.Error("dragging with the right button moved the map")
+func TestRightButtonPansWithAnyTool(t *testing.T) {
+	for _, tool := range []map_tool{tool_move, tool_eraser, tool_restore} {
+		tester := new_map_tester(t)
+		view := tester.view
+		view.tool = tool
+		view.on_stroke = func(world_point, world_point, float64) { t.Errorf("tool %d: the right button used the brush", tool) }
+		view.on_click = func(float64, float64) { t.Errorf("tool %d: the right button selected something", tool) }
+		place := view.camera.world_from_screen(400, 300)
+
+		tester.mouse(pointer.Press, pointer.ButtonSecondary, 400, 300)
+		tester.mouse(pointer.Move, pointer.ButtonSecondary, 450, 310)
+		tester.mouse(pointer.Move, pointer.ButtonSecondary, 500, 340)
+		tester.mouse(pointer.Release, 0, 500, 340)
+		x, y := view.camera.screen_from_world(place)
+		if !close_to(x, 500, 0.01) || !close_to(y, 340, 0.01) {
+			t.Errorf("tool %d: the place under the mouse moved to %v, %v, want 500, 340", tool, x, y)
+		}
+		if view.tool != tool {
+			t.Errorf("tool %d became tool %d", tool, view.tool)
+		}
+
+		// Clicking without moving does nothing.
+		zoom := view.camera.zoom
+		for range 2 {
+			tester.mouse(pointer.Press, pointer.ButtonSecondary, 400, 300)
+			tester.mouse(pointer.Release, 0, 400, 300)
+		}
+		if view.camera.zoom != zoom {
+			t.Errorf("tool %d: double clicking the right button zoomed", tool)
+		}
 	}
 }
 

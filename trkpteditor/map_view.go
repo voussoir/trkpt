@@ -218,8 +218,11 @@ func (view *map_view) handle_pointer(gtx layout.Context) {
 				view.begin_stroke(moved.Position)
 				continue
 			}
-			// The middle button always moves the map.
-			if moved.Buttons != pointer.ButtonPrimary && moved.Buttons != pointer.ButtonTertiary {
+			// The right and middle buttons move the map with any tool.
+			switch moved.Buttons {
+			case pointer.ButtonPrimary, pointer.ButtonSecondary, pointer.ButtonTertiary:
+			default:
+				// More than one button at once.
 				continue
 			}
 			view.dragging = true
