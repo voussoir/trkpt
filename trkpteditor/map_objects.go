@@ -96,7 +96,7 @@ func (view *map_view) layout_selected_point(gtx layout.Context) {
 	outline := float64(gtx.Dp(selected_outline_dp))
 	fill_circle(gtx, x, y, radius+2*outline, theme.text)
 	fill_circle(gtx, x, y, radius+outline, theme.background)
-	fill_circle(gtx, x, y, radius, rgb(0xff00ff))
+	fill_circle(gtx, x, y, radius, view.tracks.color_of(view.selected_point.device_id))
 }
 
 // layout_area outlines the area of the last "When was I here".

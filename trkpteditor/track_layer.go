@@ -221,6 +221,16 @@ func (layer *track_layer) find_segment(point trkpt) (start int64, end int64, ok 
 	return 0, 0, false
 }
 
+// color_of is the color that a device's track is drawn in.
+func (layer *track_layer) color_of(device_id string) color.NRGBA {
+	for index := range layer.tracks {
+		if source := &layer.tracks[index].source; source.device_id == device_id {
+			return device_color(source.device_index)
+		}
+	}
+	return device_color(0)
+}
+
 func (layer *track_layer) is_empty() bool {
 	return layer.bounds.min.x > layer.bounds.max.x
 }

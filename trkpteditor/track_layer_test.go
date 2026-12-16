@@ -158,3 +158,14 @@ func TestPointsOnTheSamePixelAreSkipped(t *testing.T) {
 		t.Errorf("one visible point needs %d batches, want 1", len(layer.batches))
 	}
 }
+
+func TestColorOfDevice(t *testing.T) {
+	first := test_track(0, [3]float64{0, 1, 1})
+	second := test_track(2, [3]float64{0, 1, 1})
+	second.device_id = "tablet"
+	layer := new_track_layer()
+	layer.set_tracks([]device_track{first, second})
+	if layer.color_of("phone") != device_color(0) || layer.color_of("tablet") != device_color(2) {
+		t.Errorf("got %v and %v", layer.color_of("phone"), layer.color_of("tablet"))
+	}
+}

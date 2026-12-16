@@ -198,7 +198,7 @@ Icons come from the Android app's `res/drawable` folder. They are simple filled 
 |---|---|
 | Homepoint | `ic_homepoint_24dp` |
 | Track start and end | `ic_marker_track_start_48dp`, `ic_marker_track_end_48dp` |
-| Selected point | `ic_marker_location_fuchsia_24dp` |
+| Selected point | None, it is a circle in the color of the device |
 | When was I here | `ic_gps_24dp` |
 | Use as start, use as end | `ic_start_here_24dp`, `ic_end_here_24dp` |
 | Isolate segment | `ic_timeline_24dp` |
