@@ -1,7 +1,7 @@
 trkpteditor design
 ==================
 
-Status: milestones 1 to 4 are done. See [Milestones](#milestones).
+Status: milestones 1 to 4 are done. Milestone 5 is planned, and is described in [Planned: one selection and the Tracks panel](#planned-one-selection-and-the-tracks-panel). The other sections describe the program as it is now. See [Milestones](#milestones).
 
 trkpteditor is a desktop viewer and editor for trkpt databases. It shows recorded tracks on a map, lets you choose what to view by time or by place, and lets you edit trackpoints and homepoints. It can also export what you're viewing to GPX.
 
@@ -133,7 +133,7 @@ Changing what's shown never discards unsaved edits.
 | Eraser | Marks points under the brush as deleted |
 | Restore brush | Shows deleted points as hollow circles and brings back those under the brush |
 | Select | Click to select a point or homepoint. If both are near the mouse, the homepoint is selected. Once it's selected, drag it to move it. Dragging anywhere else pans |
-| Lasso | Draw around points, then delete or restore them, which also unselects them. Hold Shift to add to the ones already chosen. They look like a point selected with the Select tool |
+| Lasso | Draw around points, then delete or restore them, which also unselects them. Hold Shift to add to the ones already chosen. They look like a point selected with the Select tool. |
 | Rectangle | The same as the lasso, but drag from one corner to the other |
 | Interpolate | Add a point halfway between two points |
 | Straighten | Move the points between two others onto a line, skipping any that would move more than 30 m |
@@ -277,10 +277,87 @@ A crash loses unsaved edits. A crash during a save doesn't leave it half done, b
 - **Icons:** after changing an icon in the Android app, run `go run ./tools/convert_icons`.
 - **Testing:** automated tests use generated databases with the version 3 schema, never a real one. Most important are the brush, the save checks, undo and GPX output.
 
+## Planned: one selection and the Tracks panel
+
+None of this is built yet. As each part is finished, its description moves into the sections above.
+
+**Why:** When was I here is a mode, but nothing says how to leave it, and other actions end it without saying so. Visits can be hidden in two ways, by unticking them or by viewing another one alone. **Show whole trip** and **Isolate segment** do the same thing. A point selected with Select is described in the Details panel, but points selected with the rectangle or lasso get a box over the map instead.
+
+### One selection
+
+Select, the rectangle, the lasso and clicking a visit all make the same kind of selection, which is a set of points. The Details panel describes it.
+
+- Changing tools keeps the selection, including for the eraser and restore brush.
+- Points leave the selection when they are hidden, deleted or restored.
+- Clicking without dragging does the same with Select, the rectangle and the lasso. It selects a point or homepoint, and clicking an empty part of the map unselects everything. Shift-click adds or removes a point.
+- The box over the map goes away. The Details panel doesn't open by itself, but the Delete key and right-click menu work without it.
+- Right-clicking a selected point keeps the selection, and offers the same actions as the Details panel.
+
+### Details
+
+One selected point shows what it does now, whichever tool selected it. Several points show how many there are, the first and last times, distance, duration and speed. If they are from several devices, each device has its own. Deleted points are counted separately and left out of the rest.
+
+Distance and duration are added up over each run of selected points, without the gaps between runs. A run ends at:
+
+- a point that isn't selected,
+- a gap over 5 minutes, or
+- a place where the track left the When was I here area. Otherwise, a straight line across the gap would be counted.
+
+| Button | Available when |
+|---|---|
+| Delete, Restore | Something selected can be deleted or restored |
+| Interpolate | One point is selected, then another is clicked. Or two points from one device are selected |
+| Straighten | The same as Interpolate, or one unbroken run is selected |
+| Use as start, Use as end | Any points are selected. These use the earliest or the latest |
+| Isolate segment | Everything selected is in one segment, even if it's in separate runs. Otherwise it's hidden |
+
+**Finding the segment.** Points don't record which segment they belong to. A segment is one device's points, in order of time, with no gap over 5 minutes. If the earliest and latest selected points are from the same device and the same segment, so is everything between them.
+
+- **By time:** the start of each segment is already noted when points are loaded, so this only needs a lookup.
+- **During When was I here:** only points inside the area are loaded, so a trip that leaves and comes back looks like it has a gap. If there seems to be one, the device's times are read from the database, from the earliest selected point until the first real gap or the latest selected point. This uses the `(device_id, time)` index and runs in the background, so the button may appear a moment late. It must take unsaved edits into account.
+
+Deleted points don't count, so deleting more than 5 minutes from the middle of a segment splits it, as it does on the map. For scale, finding all 689 segments among the 224,697 points of a test database took 0.36 seconds.
+
+### Dragging several points
+
+With Select, dragging any selected point moves all of them together. Lines show where they will connect. It's one undo step, and Escape cancels it.
+
+- Points on locked devices and deleted points stay where they are.
+- Points can only be dragged from zoom 16, where they can also be clicked. Otherwise, trying to pan while zoomed out could move them by kilometers.
+
+### The Tracks panel
+
+This replaces the Days and Visits panels, because only one of them applies at a time. Saved layouts and the **View** menu change to match. **When was I here**, Previous and Next stay at the top, and the list below shows either days or visits.
+
+| | Days | When was I here |
+|---|---|---|
+| List | Every day with points | The visits to the area |
+| Previous, Next | The previous or next day | The earlier or later visit, skipping unticked ones |
+| **When was I here** button | Searches the area on the map | Searches again, at the map's new position |
+
+During When was I here, a line above the list has the number of visits, All, None and an X. The X removes the outline and returns to the days list and the dates from before the search.
+
+- Only the tick boxes hide and show visits.
+- Clicking a visit selects its points, and doesn't hide anything. An unticked visit can't be clicked.
+- If the whole visit is already in view, the map doesn't move, so clicking through several visits isn't disorienting. Otherwise it pans, and only zooms out if the visit doesn't fit.
+- **Show whole trip** goes away. Click a visit and choose **Isolate segment** instead.
+
+**Back to visits.** Isolating a segment during When was I here switches to the days list, with a button such as **Back to 17 visits** at the top. It brings back the outline, the list, the ticks and the position of the map. Without it, looking at a whole trip would mean finding the place, searching and unticking visits all over again. Choosing a day or pressing **When was I here** discards the old visits.
+
+### Order of work
+
+1. The selection, shared by every tool.
+2. The Details panel and right-click menu.
+3. Dragging several points.
+4. The Tracks panel.
+
+Each part gets its own tests.
+
 ## Milestones
 
 1. **Foundation (done).** Confirm that the SQLite driver can read the R-tree and run the triggers, show the map, and convert the icons.
 2. **Viewer (done).** Docked and floating panels, devices, days, time range, When was I here, visits, homepoints, details and GPX export. Never writes to the database.
 3. **Eraser and saving (done).** Eraser, restore brush, undo and Save.
 4. **Remaining editing (done).** Homepoint editing, select, drag, lasso, interpolate, straighten and isolate.
-5. **Later ideas.** Automatic cloud detection, removing old points inside homepoints, a heatmap for very large ranges, and crash recovery.
+5. **One selection and the Tracks panel (planned).** See [the plan](#planned-one-selection-and-the-tracks-panel).
+6. **Later ideas.** Automatic cloud detection, removing old points inside homepoints, a heatmap for very large ranges, and crash recovery.
