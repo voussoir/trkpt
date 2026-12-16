@@ -4,9 +4,8 @@
 *.exe
 
 # Temporary files from compile.bat
-*.ico
+/build/
 *.syso
-/trkpt_*.png
 
 # Databases contain location history and must never be committed.
 *.db
