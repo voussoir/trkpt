@@ -57,7 +57,9 @@ type panel struct {
 	// above the contents. Its width is in dp.
 	header       layout.Widget
 	header_width float32
-	state        panel_state
+	// Where the middle of the panel is in the header, in pixels.
+	header_middle int
+	state         panel_state
 
 	title_drag   drag_area
 	grip_drag    drag_area
@@ -654,9 +656,11 @@ func (area *panel_area) layout_panel_body(gtx layout.Context, current *panel, ti
 	if current.header != nil {
 		in_title := image.Rect(title_end, 0, size.X-title_height, title_height-one_dp(gtx))
 		if in_title.Dx() >= area.dp(current.header_width) {
+			current.header_middle = size.X/2 - in_title.Min.X
 			place(gtx, in_title, current.header)
 		} else {
 			top += title_height
+			current.header_middle = size.X / 2
 			place(gtx, image.Rect(0, title_height, size.X, top), current.header)
 		}
 	}

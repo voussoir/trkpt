@@ -197,11 +197,46 @@ func TestTypingTimes(t *testing.T) {
 	}
 }
 
+// time_boxes is where the boxes for typing times are, while the timeline is docked.
+func (tester *editor_tester) time_boxes() (left float32, right float32, y float32) {
+	panels := tester.gui.panels
+	header_left := panels.size.X/2 - panels.panels[panel_timeline].header_middle
+	boxes := tester.gui.timeline.boxes
+	top := 600 - panels.dock_size(&panels.bottom)
+	return float32(header_left + boxes.Min.X), float32(header_left + boxes.Max.X), float32(top + panel_title_dp/2)
+}
+
+func TestTheTimeBoxesAreInTheMiddle(t *testing.T) {
+	tester := opened_tester(t)
+	left, right, _ := tester.time_boxes()
+	if middle := (left + right) / 2; !close_to(float64(middle), 500, 1) || right-left < 2*timeline_field_dp {
+		t.Errorf("the boxes go from %v to %v, in a window 1000 wide", left, right)
+	}
+}
+
+func TestTimeProblems(t *testing.T) {
+	tester := opened_tester(t)
+	gui := tester.gui
+	line := &gui.timeline
+	for _, example := range []struct{ start, end, want string }{
+		{"2026-12-01", "2026-12-02", ""},
+		{"2026-12-02", "2026-12-01", "The start must be before the end."},
+		{"yesterday", "2026-12-01", "Use a time like 2026-12-31 14:30."},
+	} {
+		line.start_field.has_problem, line.end_field.has_problem = false, false
+		line.start_field.editor.SetText(example.start)
+		line.end_field.editor.SetText(example.end)
+		gui.submit_time_fields()
+		if got := gui.time_field_problem(); got != example.want {
+			t.Errorf("%s to %s: the problem is %q", example.start, example.end, got)
+		}
+	}
+}
+
 func TestEnterSubmitsATypedTime(t *testing.T) {
 	tester := opened_tester(t)
-	top := 600 - tester.gui.panels.dock_size(&tester.gui.panels.bottom)
-	// The first field comes after the title.
-	tester.click(120, float32(top+panel_title_dp/2))
+	left, _, y := tester.time_boxes()
+	tester.click(left+50, y)
 	tester.gui.timeline.start_field.editor.SetText("2026-12-09 08:00")
 	tester.router.Queue(key.Event{Name: key.NameReturn, State: key.Press})
 	tester.frame()

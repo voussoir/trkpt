@@ -70,8 +70,8 @@ func TestLoadingDoesNotWaitForTheMouse(t *testing.T) {
 	// Typing a time also loads something.
 	tester.gui.timeline.start_field.editor.SetText("2026-12-09 00:00:00")
 	tester.gui.timeline.end_field.editor.SetText("2026-12-10 00:00:00")
-	top := float32(600 - gui.panels.dock_size(&gui.panels.bottom))
-	tester.click_as_gio(t, 120, top+panel_title_dp/2)
+	left, _, y := tester.time_boxes()
+	tester.click_as_gio(t, left+50, y)
 	tester.send_as_gio(t, key.Event{Name: key.NameReturn, State: key.Press})
 	finish(day{2026, time.December, 9})
 }

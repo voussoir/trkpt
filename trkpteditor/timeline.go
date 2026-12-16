@@ -84,6 +84,8 @@ type timeline struct {
 	row_height int
 	rows       scroll_list
 
+	// Where the boxes for typing times are in the header.
+	boxes       image.Rectangle
 	start_field time_field
 	end_field   time_field
 
@@ -327,7 +329,8 @@ func (gui *editor) layout_timeline_panel(gtx layout.Context) layout.Dimensions {
 	return layout.Dimensions{Size: size}
 }
 
-// layout_timeline_header has the range of times, and the time zone.
+// layout_timeline_header has the range of times in the middle of the panel, and the
+// time zone at the right.
 func (gui *editor) layout_timeline_header(gtx layout.Context) layout.Dimensions {
 	gui.handle_time_fields(gtx)
 	for gui.zone_button.Clicked(gtx) {
@@ -363,27 +366,56 @@ func (gui *editor) layout_timeline_header(gtx layout.Context) layout.Dimensions 
 		layout.Rigid(layout.Spacer{Width: ui_gap_dp}.Layout),
 		field(&gui.timeline.end_field),
 	}
-	if !is_narrow {
-		children = append(children,
-			layout.Rigid(layout.Spacer{Width: ui_gap_dp}.Layout),
-			layout.Flexed(1, gui.kit.label_widget(gui.time_field_problem(), theme.problem)),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				gtx.Constraints.Min = image.Pt(0, gtx.Constraints.Max.Y)
-				return gui.kit.button(gtx, &gui.zone_button, button_look{label: describe_zone(gui.location, gui.times.start)})
-			}),
-		)
-	}
-	layout.Inset{Left: ui_gap_dp, Right: ui_gap_dp}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+	fields := func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Alignment: layout.Middle}.Layout(gtx, children...)
+	}
+	gap := gtx.Dp(ui_gap_dp)
+	if is_narrow {
+		place(gtx, image.Rect(gap, 0, size.X-gap, size.Y), fields)
+		return layout.Dimensions{Size: size}
+	}
+
+	// These are measured first, to find out where they go.
+	measure := func(contents layout.Widget) (op.CallOp, int) {
+		recorder := op.Record(gtx.Ops)
+		gtx := gtx
+		gtx.Constraints.Min = image.Pt(0, size.Y)
+		dimensions := contents(gtx)
+		return recorder.Stop(), dimensions.Size.X
+	}
+	draw := func(contents op.CallOp, x int) {
+		defer op.Offset(image.Pt(x, 0)).Push(gtx.Ops).Pop()
+		contents.Add(gtx.Ops)
+	}
+	zone, zone_width := measure(func(gtx layout.Context) layout.Dimensions {
+		return gui.kit.button(gtx, &gui.zone_button, button_look{label: describe_zone(gui.location, gui.times.start)})
+	})
+	zone_x := size.X - gap - zone_width
+	draw(zone, zone_x)
+	boxes, boxes_width := measure(fields)
+	middle := gui.panels.panels[panel_timeline].header_middle
+	boxes_x := max(gap, min(middle-boxes_width/2, zone_x-gap-boxes_width))
+	draw(boxes, boxes_x)
+	gui.timeline.boxes = image.Rect(boxes_x, 0, boxes_x+boxes_width, size.Y)
+
+	// There is more room for this at the left than beside the time zone.
+	place(gtx, image.Rect(gap, 0, boxes_x-gap, size.Y), func(gtx layout.Context) layout.Dimensions {
+		return layout.E.Layout(gtx, gui.kit.label_widget(gui.time_field_problem(), theme.problem))
 	})
 	return layout.Dimensions{Size: size}
 }
 
 func (gui *editor) time_field_problem() string {
-	if gui.timeline.start_field.has_problem || gui.timeline.end_field.has_problem {
-		return "Use a date and time, like 2026-12-31 14:30. The start must be before the end."
+	line := &gui.timeline
+	if !line.start_field.has_problem && !line.end_field.has_problem {
+		return ""
 	}
-	return ""
+	for _, field := range []*time_field{&line.start_field, &line.end_field} {
+		if _, ok := parse_time(field.editor.Text(), gui.location); !ok {
+			return "Use a time like 2026-12-31 14:30."
+		}
+	}
+	return "The start must be before the end."
 }
 
 func (gui *editor) handle_time_fields(gtx layout.Context) {

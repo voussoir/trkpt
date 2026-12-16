@@ -77,7 +77,7 @@ Settings from when Visits was a panel still work. Tracks takes its place, and go
 
 ### Timeline panel
 
-The title bar has the typed start and end times, and the time zone. If the panel is too narrow, they move below the title.
+The title bar has the typed start and end times in the middle, and the time zone at the right. If the panel is too narrow, they move below the title.
 
 Each device has a row, like the layers in a drawing program or the tracks in an audio editor. Beside the graph, it has the device's color and name, an eye to show or hide it, and a lock. When there are more devices than fit, the rows scroll.
 

@@ -299,8 +299,8 @@ func TestToolKeys(t *testing.T) {
 	}
 
 	// Typing a name must not choose tools.
-	top := 600 - tester.gui.panels.dock_size(&tester.gui.panels.bottom)
-	tester.click(120, float32(top+panel_title_dp/2))
+	left, _, y := tester.time_boxes()
+	tester.click(left+50, y)
 	if !tester.router.Source().Focused(&tester.gui.timeline.start_field.editor) {
 		t.Fatal("the text field does not have the focus")
 	}
