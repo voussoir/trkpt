@@ -54,6 +54,9 @@ const (
 	drag_end
 	drag_range
 	drag_window
+	// Pressed outside the range, but not moved far enough to begin a new one.
+	drag_new_pending
+	drag_new
 )
 
 // A timeline shows when there are points, and which range of times is showing on
@@ -193,6 +196,10 @@ func (gui *editor) handle_timeline(gtx layout.Context) {
 
 		case pointer.Drag:
 			if moved.PointerID == line.pointer {
+				distance := math.Abs(float64(moved.Position.X - line.drag_from))
+				if line.mode == drag_new_pending && distance > float64(gtx.Dp(click_distance_dp)) {
+					line.mode = drag_new
+				}
 				gui.drag_timeline(moved.Position.X)
 			}
 
@@ -226,7 +233,7 @@ func (gui *editor) timeline_target(gtx layout.Context, position f32.Point) timel
 	case gui.times.contains(line.graph_time(position.X)):
 		return drag_range
 	}
-	return drag_window
+	return drag_new_pending
 }
 
 func (gui *editor) drag_timeline(x float32) {
@@ -253,6 +260,11 @@ func (gui *editor) drag_timeline(x float32) {
 		distance = snap(distance)
 		times.start += distance
 		times.end += distance
+	case drag_new:
+		// It can be dragged in either direction from where it began.
+		first, last := snap(line.graph_time(line.drag_from)), snap(line.graph_time(x))
+		times.start = min(first, last)
+		times.end = max(first, last, times.start+step)
 	case drag_window:
 		line.window = time_range{start: line.drag_window.start - distance, end: line.drag_window.end - distance}
 		return

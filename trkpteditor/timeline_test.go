@@ -82,6 +82,39 @@ func TestDraggingTheMiddleMovesTheRange(t *testing.T) {
 	}
 }
 
+func TestDraggingOutsideTheRangeSelectsANewOne(t *testing.T) {
+	tester := opened_tester(t)
+	tester.gui.show_times(time_range{at_hour(9, 2), at_hour(9, 6)}, false)
+	tester.wait(t)
+	window := tester.gui.timeline.window
+
+	// Clicking keeps the range, even if the mouse isn't perfectly still.
+	place := tester.timeline_position(at_hour(9, 12))
+	tester.drag(place, place.Add(f32.Pt(2, 0)))
+	tester.wait(t)
+	expect_times(t, tester, time_range{at_hour(9, 2), at_hour(9, 6)})
+
+	tester.drag(place, tester.timeline_position(at_hour(9, 14)), tester.timeline_position(at_hour(9, 18)))
+	tester.wait(t)
+	expect_times(t, tester, time_range{at_hour(9, 12), at_hour(9, 18)})
+
+	// To the left, and over the old range.
+	tester.drag(tester.timeline_position(at_hour(9, 22)), tester.timeline_position(at_hour(9, 20)), tester.timeline_position(at_hour(9, 8)))
+	tester.wait(t)
+	expect_times(t, tester, time_range{at_hour(9, 8), at_hour(9, 22)})
+
+	// Crossing to the other side of where it began.
+	tester.drag(tester.timeline_position(at_hour(9, 4)), tester.timeline_position(at_hour(9, 6)), tester.timeline_position(at_hour(9, 1)))
+	tester.wait(t)
+	expect_times(t, tester, time_range{at_hour(9, 1), at_hour(9, 4)})
+	if tester.gui.times.start%minute_milliseconds != 0 || tester.gui.times.end%minute_milliseconds != 0 {
+		t.Error("the ends are not on whole minutes")
+	}
+	if tester.gui.timeline.window != window {
+		t.Error("the timeline moved")
+	}
+}
+
 func TestTheRightButtonMovesTheTimeline(t *testing.T) {
 	for _, button := range []pointer.Buttons{pointer.ButtonSecondary, pointer.ButtonTertiary} {
 		// From the middle of the range, and from one of its ends.
