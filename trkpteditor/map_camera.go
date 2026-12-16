@@ -126,3 +126,27 @@ func (camera *map_camera) fit(bounds world_bounds, margin float64) {
 	}
 	camera.clamp()
 }
+
+// bring_into_view moves the map to show the whole of the given area, unless it
+// already does. It only zooms out if the area wouldn't fit.
+func (camera *map_camera) bring_into_view(bounds world_bounds, margin float64) {
+	shift := math.Round(camera.center.x - (bounds.min.x+bounds.max.x)/2)
+	bounds.min.x += shift
+	bounds.max.x += shift
+	screen := camera.visible_bounds()
+	if bounds.min.x >= screen.min.x && bounds.max.x <= screen.max.x &&
+		bounds.min.y >= screen.min.y && bounds.max.y <= screen.max.y {
+		return
+	}
+	size := camera.world_size()
+	if (bounds.max.x-bounds.min.x)*size > camera.width-2*margin ||
+		(bounds.max.y-bounds.min.y)*size > camera.height-2*margin {
+		camera.fit(bounds, margin)
+		return
+	}
+	camera.center = world_point{
+		x: (bounds.min.x + bounds.max.x) / 2,
+		y: (bounds.min.y + bounds.max.y) / 2,
+	}
+	camera.clamp()
+}

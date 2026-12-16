@@ -117,8 +117,8 @@ func (tester *editor_tester) drag_with(button pointer.Buttons, from f32.Point, s
 }
 
 const (
-	// The buttons at the top of the Days panel, which is 250 wide.
-	test_day_buttons_y = toolbar_height_dp + panel_title_dp + pinned_row_dp/2
+	// The buttons at the top of the Tracks panel, which is 250 wide.
+	test_day_buttons_y = toolbar_height_dp + panel_title_dp + pinned_row_dp*3/2
 	test_previous_x    = 60
 	test_next_x        = 190
 )

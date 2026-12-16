@@ -45,6 +45,18 @@ type scroll_metrics struct {
 	scrolled float32
 }
 
+// show_row scrolls just far enough to show a whole row.
+func (list *scroll_list) show_row(row int) {
+	position := &list.Position
+	switch {
+	case row <= position.First:
+		position.First, position.Offset = row, 0
+	case position.Count > 2 && row >= position.First+position.Count-1:
+		// The last row that is showing may be cut off.
+		position.First, position.Offset = row-position.Count+2, 0
+	}
+}
+
 // measure returns false if every row fits without scrolling.
 func (list *scroll_list) measure(thumb_minimum int) (scroll_metrics, bool) {
 	// The length is exact when every row has the same height, which is so for all

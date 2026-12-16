@@ -3,8 +3,11 @@ package main
 import (
 	"fmt"
 	"image"
+	"math"
+	"slices"
 	"time"
 
+	"gioui.org/io/key"
 	"gioui.org/layout"
 	"gioui.org/unit"
 	"gioui.org/widget"
@@ -12,27 +15,33 @@ import (
 
 const (
 	visit_row_dp    = 44
-	visit_bar_dp    = 32
 	visit_header_dp = 32
 )
 
 // A visits_panel lists the visits from the last "When was I here". They are kept
-// when the map shows something else, so that it's possible to come back.
+// while the map shows one of their segments, so that it's possible to come back.
 type visits_panel struct {
 	// The view that the visits are in.
 	here   *loaded_view
 	visits []visit
-	// The visits within the range of times that is showing.
+	// The visits within the range of times that is showing, with the latest first.
 	rows []int
-	// A visit that is showing alone, or -1.
-	alone int
+	// The last visit that was clicked, or -1. This is where Previous and Next
+	// continue from if no whole visit is selected.
+	latest int
+
+	// The range that was showing before the search.
+	before time_range
+	// What was showing when the map moved on to a segment.
+	times  time_range
+	camera map_camera
 
 	list         scroll_list
 	row_buttons  []widget.Clickable
 	tick_buttons []widget.Clickable
-	trip_button  widget.Clickable
 	all_button   widget.Clickable
 	none_button  widget.Clickable
+	exit_button  widget.Clickable
 }
 
 // when_was_i_here shows every point inside the area on the map, from any date.
@@ -42,6 +51,10 @@ func (gui *editor) when_was_i_here() {
 	}
 	gui.problem = ""
 	gui.wanted = nil
+	gui.searched_from = gui.times
+	if gui.is_here() {
+		gui.searched_from = gui.visits.before
+	}
 	gui.source.open_area(gui.current.path, gui.view.camera.visible_area())
 }
 
@@ -50,12 +63,18 @@ func (gui *editor) receive_visits(view *loaded_view) {
 	gui.visits = visits_panel{
 		here:         view,
 		visits:       visits,
-		alone:        -1,
+		latest:       -1,
+		before:       gui.searched_from,
 		row_buttons:  make([]widget.Clickable, len(visits)),
 		tick_buttons: make([]widget.Clickable, len(visits)),
 	}
 	gui.count_visits()
-	gui.panels.show(panel_visits)
+	gui.update_visit_rows()
+	gui.panels.show(panel_tracks)
+}
+
+func (gui *editor) forget_visits() {
+	gui.visits = visits_panel{latest: -1}
 }
 
 // is_here is whether the map is showing the points from "When was I here".
@@ -63,28 +82,42 @@ func (gui *editor) is_here() bool {
 	return gui.current != nil && gui.current.area != nil
 }
 
-// return_here goes back to the last "When was I here" after looking at something
-// else.
-func (gui *editor) return_here() {
-	if gui.visits.here == nil || gui.current == gui.visits.here {
+// leave_here goes back to what was showing before "When was I here". The map stays
+// where it is.
+func (gui *editor) leave_here() {
+	if !gui.is_here() {
 		return
 	}
+	before := gui.visits.before
+	gui.load_times(before, false)
+	gui.timeline.show(before)
+}
+
+// can_return_here is whether the map is showing a segment that was found with "When
+// was I here".
+func (gui *editor) can_return_here() bool {
+	return gui.visits.here != nil && !gui.is_here()
+}
+
+// return_here goes back to the visits after isolating a segment.
+func (gui *editor) return_here() {
+	if !gui.can_return_here() {
+		return
+	}
+	gui.view.cancel()
 	gui.problem = ""
 	gui.wanted = nil
 	gui.source.abandon()
 	gui.current = gui.visits.here
-	gui.times = gui.current.times
+	gui.times = gui.visits.times
+	gui.view.camera.center = gui.visits.camera.center
+	gui.view.camera.zoom = gui.visits.camera.zoom
+	gui.timeline.show(gui.times)
+	gui.refresh_shown()
 }
 
 // visible_points returns the points of a track that belong to ticked visits.
 func (panel *visits_panel) visible_points(track int, points []trkpt) []trkpt {
-	if panel.alone >= 0 {
-		only := &panel.visits[panel.alone]
-		if only.track != track {
-			return nil
-		}
-		return points[only.first:only.last]
-	}
 	hidden := 0
 	for index := range panel.visits {
 		if panel.visits[index].track == track && panel.visits[index].is_hidden {
@@ -109,13 +142,9 @@ func (panel *visits_panel) visible_points(track int, points []trkpt) []trkpt {
 func (panel *visits_panel) is_visible_at(device_id string, moment int64) bool {
 	for index := range panel.visits {
 		value := &panel.visits[index]
-		if value.device_id != device_id || !value.contains(moment) {
-			continue
+		if value.device_id == device_id && value.contains(moment) {
+			return !value.is_hidden
 		}
-		if panel.alone >= 0 {
-			return panel.alone == index
-		}
-		return !value.is_hidden
 	}
 	return false
 }
@@ -123,9 +152,13 @@ func (panel *visits_panel) is_visible_at(device_id string, moment int64) bool {
 func (gui *editor) update_visit_rows() {
 	panel := &gui.visits
 	panel.rows = panel.rows[:0]
+	times := gui.times
+	if !gui.is_here() {
+		times = panel.times
+	}
 	for index := range panel.visits {
 		value := &panel.visits[index]
-		if gui.is_here() && (value.end_time < gui.times.start || value.start_time >= gui.times.end) {
+		if value.end_time < times.start || value.start_time >= times.end {
 			continue
 		}
 		if value.device_index < len(gui.devices) && !gui.devices[value.device_index].is_visible {
@@ -139,33 +172,119 @@ func (gui *editor) update_visit_rows() {
 	}
 }
 
-func (gui *editor) show_visit_alone(index int) {
-	panel := &gui.visits
-	if panel.alone == index && gui.is_here() {
-		panel.alone = -1
-		gui.refresh_shown()
-		return
+// visit_points returns the points of a visit that are on the map, or else the ones
+// that could be restored.
+func (gui *editor) visit_points(value *visit) (points []trkpt, is_erased bool) {
+	times := time_range{start: value.start_time, end: value.end_time + 1}
+	for _, track := range gui.shown {
+		if track.device_id == value.device_id {
+			points = filter_times(track.points, times)
+		}
 	}
-	gui.return_here()
-	panel.alone = index
-	gui.refresh_shown()
-	gui.view.fit_requested = true
+	if len(points) > 0 {
+		return points, false
+	}
+	for index := range gui.erased_tracks.tracks {
+		if track := &gui.erased_tracks.tracks[index].source; track.device_id == value.device_id {
+			points = filter_times(track.points, times)
+		}
+	}
+	return points, true
 }
 
-func (gui *editor) show_whole_trip() {
-	panel := &gui.visits
-	if panel.alone < 0 {
+// find_selected_visits notes which visits have all of their points selected.
+func (gui *editor) find_selected_visits() {
+	if !gui.is_here() {
 		return
 	}
-	value := &panel.visits[panel.alone]
+	for index := range gui.visits.visits {
+		value := &gui.visits.visits[index]
+		value.is_selected = false
+		if len(gui.selection.points) == 0 || value.is_hidden {
+			continue
+		}
+		points, _ := gui.visit_points(value)
+		value.is_selected = len(points) > 0
+		for position := range points {
+			if _, ok := gui.selection.points[points[position].id]; !ok {
+				value.is_selected = false
+				break
+			}
+		}
+	}
+}
+
+// select_visit selects the points of a visit, and makes sure that they can be seen.
+// The map doesn't move if they already can.
+func (gui *editor) select_visit(index int, is_adding bool) {
+	value := &gui.visits.visits[index]
+	if value.is_hidden {
+		return
+	}
+	points, is_erased := gui.visit_points(value)
+	if len(points) == 0 {
+		return
+	}
+	chosen := make(map[int64]bool, len(points))
+	bounds := empty_world_bounds()
+	var previous world_point
+	for position, point := range points {
+		chosen[point.id] = is_erased
+		place := world_from_lat_lon(point.lat, point.lon)
+		if position > 0 {
+			place.x += math.Round(previous.x - place.x)
+		}
+		bounds.include(place)
+		previous = place
+	}
 	gui.problem = ""
-	gui.wanted = nil
-	gui.source.open_trip(panel.here.path, value.device_id, value.start_time, value.end_time, gui.edits.time_edits(value.device_id))
+	gui.visits.latest = index
+	if is_adding {
+		gui.toggle_points(chosen)
+	} else {
+		gui.select_points(chosen, false)
+	}
+	camera := &gui.view.camera
+	camera.bring_into_view(bounds, fit_margin_dp*camera.density)
+}
+
+// find_next returns the next visit that is later, or earlier if the direction is
+// negative, than the ones that are selected.
+func (panel *visits_panel) find_next(direction int) (int, bool) {
+	from := -1
+	for row, index := range panel.rows {
+		if panel.visits[index].is_selected {
+			from = row
+			if direction > 0 {
+				break
+			}
+		}
+	}
+	if from < 0 {
+		from = slices.Index(panel.rows, panel.latest)
+	}
+	if from < 0 && direction > 0 {
+		return 0, false
+	}
+	// The latest visit is first.
+	for row := from - direction; row >= 0 && row < len(panel.rows); row -= direction {
+		if index := panel.rows[row]; !panel.visits[index].is_hidden {
+			return index, true
+		}
+	}
+	return 0, false
+}
+
+func (gui *editor) step_visit(direction int) {
+	panel := &gui.visits
+	gui.update_visit_rows()
+	if index, ok := panel.find_next(direction); ok {
+		gui.select_visit(index, false)
+		panel.list.show_row(slices.Index(panel.rows, index))
+	}
 }
 
 func (gui *editor) set_all_visits_hidden(is_hidden bool) {
-	gui.return_here()
-	gui.visits.alone = -1
 	for _, index := range gui.visits.rows {
 		gui.visits.visits[index].is_hidden = is_hidden
 	}
@@ -180,89 +299,49 @@ func (gui *editor) handle_visits(gtx layout.Context) {
 	for panel.none_button.Clicked(gtx) {
 		gui.set_all_visits_hidden(true)
 	}
-	for panel.trip_button.Clicked(gtx) {
-		gui.show_whole_trip()
-	}
 	for _, index := range panel.rows {
 		for panel.tick_buttons[index].Clicked(gtx) {
-			gui.return_here()
-			panel.alone = -1
 			panel.visits[index].is_hidden = !panel.visits[index].is_hidden
 			gui.refresh_shown()
 		}
-		for panel.row_buttons[index].Clicked(gtx) {
-			gui.show_visit_alone(index)
+		for {
+			click, ok := panel.row_buttons[index].Update(gtx)
+			if !ok {
+				break
+			}
+			gui.select_visit(index, click.Modifiers.Contain(key.ModShift))
 		}
 	}
-}
-
-func (gui *editor) layout_visits_panel(gtx layout.Context) layout.Dimensions {
-	gui.handle_visits(gtx)
-	gui.update_visit_rows()
-	size := gtx.Constraints.Max
-	top := gtx.Dp(pinned_row_dp)
-	place(gtx, image.Rect(0, 0, size.X, top), gui.layout_here_button)
-	place(gtx, image.Rect(0, top, size.X, size.Y), gui.layout_visit_list)
-	return layout.Dimensions{Size: size}
-}
-
-func (gui *editor) layout_here_button(gtx layout.Context) layout.Dimensions {
-	for gui.here_button.Clicked(gtx) {
-		gui.when_was_i_here()
+	for panel.exit_button.Clicked(gtx) {
+		gui.leave_here()
 	}
-	size := gtx.Constraints.Max
-	line := one_dp(gtx)
-	place(gtx, image.Rect(0, 0, size.X, size.Y-line), func(gtx layout.Context) layout.Dimensions {
-		return gui.kit.button(gtx, &gui.here_button, button_look{
-			icon: "when_was_i_here", label: "When was I here",
-			is_centered: true, is_selected: gui.is_here(), is_disabled: gui.current == nil,
-		})
-	})
-	fill(gtx, image.Rect(0, size.Y-line, size.X, size.Y), theme.border)
-	return layout.Dimensions{Size: size}
 }
 
 func (gui *editor) layout_visit_list(gtx layout.Context) layout.Dimensions {
+	gui.handle_visits(gtx)
+	gui.update_visit_rows()
 	panel := &gui.visits
 	size := gtx.Constraints.Max
-	if panel.here == nil {
-		layout.UniformInset(ui_padding_dp).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			return gui.kit.sized_label(
-				gtx,
-				"Move the map to a place and press the button above to list every visit.",
-				theme.text_faded, ui_text_size, 0,
-			)
-		})
-		return layout.Dimensions{Size: size}
-	}
-
 	header := gtx.Dp(visit_header_dp)
 	place(gtx, image.Rect(0, 0, size.X, header), func(gtx layout.Context) layout.Dimensions {
 		return gui.kit.row(gtx, nil, visit_header_dp, false, func(gtx layout.Context) layout.Dimensions {
-			small := func(button *widget.Clickable, label string) layout.FlexChild {
+			small := func(button *widget.Clickable, look button_look) layout.FlexChild {
 				return layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return gui.kit.button(gtx, button, button_look{label: label})
+					return gui.kit.button(gtx, button, look)
 				})
 			}
 			return layout.Flex{Alignment: layout.Middle}.Layout(
 				gtx,
 				layout.Flexed(1, gui.kit.label_widget(format_visits(len(panel.rows)), theme.text)),
-				small(&panel.all_button, "All"),
-				small(&panel.none_button, "None"),
+				small(&panel.all_button, button_look{label: "All"}),
+				small(&panel.none_button, button_look{label: "None"}),
+				small(&panel.exit_button, button_look{icon: "close"}),
 			)
 		})
 	})
 	fill(gtx, image.Rect(0, header-one_dp(gtx), size.X, header), theme.border)
 
-	bottom := size.Y
-	if panel.alone >= 0 && gui.is_here() {
-		bottom -= gtx.Dp(visit_bar_dp)
-		place(gtx, image.Rect(0, bottom, size.X, size.Y), func(gtx layout.Context) layout.Dimensions {
-			fill(gtx, image.Rect(0, 0, size.X, one_dp(gtx)), theme.border)
-			return gui.kit.button(gtx, &panel.trip_button, button_look{icon: "isolate_segment", label: "Show whole trip"})
-		})
-	}
-	place(gtx, image.Rect(0, header, size.X, bottom), func(gtx layout.Context) layout.Dimensions {
+	place(gtx, image.Rect(0, header, size.X, size.Y), func(gtx layout.Context) layout.Dimensions {
 		return panel.list.layout(gtx, len(panel.rows), func(gtx layout.Context, row int) layout.Dimensions {
 			return gui.layout_visit_row(gtx, panel.rows[row])
 		})
@@ -280,12 +359,15 @@ func format_visits(count int) string {
 func (gui *editor) layout_visit_row(gtx layout.Context, index int) layout.Dimensions {
 	panel := &gui.visits
 	value := &panel.visits[index]
-	is_alone := panel.alone == index && gui.is_here()
 	height := gtx.Dp(visit_row_dp)
 	tick_width := gtx.Dp(34)
 	size := image.Pt(gtx.Constraints.Max.X, height)
 
-	if is_alone {
+	row_button := &panel.row_buttons[index]
+	if value.is_hidden {
+		row_button = nil
+	}
+	if value.is_selected {
 		fill(gtx, image.Rectangle{Max: size}, theme.selected)
 	}
 	place(gtx, image.Rect(0, 0, tick_width, height), func(gtx layout.Context) layout.Dimensions {
@@ -296,11 +378,11 @@ func (gui *editor) layout_visit_row(gtx layout.Context, index int) layout.Dimens
 		return gui.kit.button(gtx, &panel.tick_buttons[index], look)
 	})
 	place(gtx, image.Rect(tick_width, 0, size.X, height), func(gtx layout.Context) layout.Dimensions {
-		return gui.kit.row(gtx, &panel.row_buttons[index], unit.Dp(visit_row_dp), is_alone, func(gtx layout.Context) layout.Dimensions {
+		return gui.kit.row(gtx, row_button, unit.Dp(visit_row_dp), value.is_selected, func(gtx layout.Context) layout.Dimensions {
 			arrival := time.UnixMilli(value.start_time).In(gui.location)
 			length := time.Duration(value.end_time-value.start_time) * time.Millisecond
 			text_color := theme.text
-			if value.is_hidden && !is_alone {
+			if value.is_hidden {
 				text_color = theme.text_faded
 			}
 			detail := fmt.Sprintf("%s, %s", format_duration(length), format_points(value.count))

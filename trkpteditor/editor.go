@@ -111,7 +111,11 @@ type editor struct {
 	details    details_panel
 	timeline   timeline
 
-	here_button widget.Clickable
+	here_button   widget.Clickable
+	return_button widget.Clickable
+	// The range to go back to after the latest "When was I here".
+	searched_from time_range
+
 	zones       zones_panel
 	zone_button widget.Clickable
 }
@@ -152,7 +156,7 @@ func new_editor(view *map_view, source *loader, density *density_index, shaper *
 	view.on_lasso = gui.end_lasso
 	view.on_right_click = gui.right_click_map
 	view.layout_controls = gui.layout_tool_controls
-	gui.visits.alone = -1
+	gui.forget_visits()
 	gui.add_panels()
 	gui.panels.changed = gui.settings_changed
 	view.on_click = gui.click_map
@@ -160,8 +164,7 @@ func new_editor(view *map_view, source *loader, density *density_index, shaper *
 }
 
 func (gui *editor) add_panels() {
-	gui.panels.add(panel_days, "Days", 240, 320, gui.layout_days_panel)
-	gui.panels.add(panel_visits, "Visits", 260, 360, gui.layout_visits_panel)
+	gui.panels.add(panel_tracks, "Tracks", 260, 360, gui.layout_tracks_panel)
 	gui.panels.add(panel_homepoints, "Homepoints", 260, 260, gui.layout_homepoints_panel)
 	gui.panels.add(panel_details, "Details", 260, 320, gui.layout_details_panel)
 	gui.panels.add(panel_timeline, "Timeline", 760, 200, gui.layout_timeline_panel)
@@ -176,7 +179,7 @@ func (gui *editor) add_panels() {
 func (gui *editor) reset_panels() {
 	gui.panels.floating = nil
 	gui.panels.left = dock{Size: 250, Groups: []*dock_group{
-		{Panels: []panel_id{panel_days, panel_visits, panel_homepoints}, Active: panel_days, Weight: 1},
+		{Panels: []panel_id{panel_tracks, panel_homepoints}, Active: panel_tracks, Weight: 1},
 	}}
 	gui.panels.right = dock{Size: 250, Groups: []*dock_group{
 		{Panels: []panel_id{panel_details}, Active: panel_details, Weight: 1},
@@ -237,13 +240,23 @@ func (gui *editor) load_times(times time_range, should_fit bool) {
 }
 
 func (gui *editor) show_day(chosen day) {
+	gui.leave_trip()
 	gui.load_times(chosen.times(gui.location), true)
+}
+
+// leave_trip forgets the visits after isolating one of their segments, because the
+// user has gone on to something else.
+func (gui *editor) leave_trip() {
+	if gui.can_return_here() {
+		gui.forget_visits()
+	}
 }
 
 func (gui *editor) show_previous_day() {
 	if gui.current == nil {
 		return
 	}
+	gui.leave_trip()
 	gui.problem = ""
 	gui.wanted = nil
 	gui.source.open_previous_day(gui.current.path, gui.times.start, gui.hidden_devices(), gui.location)
@@ -253,6 +266,7 @@ func (gui *editor) show_next_day() {
 	if gui.current == nil {
 		return
 	}
+	gui.leave_trip()
 	gui.problem = ""
 	gui.wanted = nil
 	gui.source.open_next_day(gui.current.path, gui.times.end, gui.hidden_devices(), gui.location)
@@ -303,11 +317,12 @@ func (gui *editor) handle_result(result *load_result) {
 	is_new := is_opening || gui.current == nil || gui.current.path != result.view.path
 	was_changed := !is_new && result.view.fingerprint != gui.fingerprint
 	gui.fingerprint = result.view.fingerprint
+	was_here := gui.is_here()
 	gui.current = result.view
 	if is_new {
 		gui.edits = new_edit_log()
 		gui.devices = nil
-		gui.visits = visits_panel{alone: -1}
+		gui.forget_visits()
 		gui.deselect()
 		gui.density.start(result.view.path)
 		gui.update_title()
@@ -315,9 +330,11 @@ func (gui *editor) handle_result(result *load_result) {
 		// Another program has written to the file. What was just read is up to
 		// date, but nothing from before is.
 		gui.edits.forget_saved()
-		gui.visits = visits_panel{alone: -1}
+		gui.forget_visits()
 		gui.density.start(result.view.path)
 		gui.adjust_density_for_unsaved()
+	} else if was_here && result.view.area == nil && !result.view.is_trip {
+		gui.forget_visits()
 	}
 	gui.update_devices(result.view.device_ids)
 	if gui.wanted == nil {
@@ -643,9 +660,9 @@ func (gui *editor) handle_menu(action menu_action) {
 	case menu_fit_track:
 		gui.view.fit_requested = true
 	case menu_previous_day:
-		gui.show_previous_day()
+		gui.show_previous()
 	case menu_next_day:
-		gui.show_next_day()
+		gui.show_next()
 	case menu_when_was_i_here:
 		gui.when_was_i_here()
 	case menu_dark_mode:

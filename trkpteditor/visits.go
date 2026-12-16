@@ -21,6 +21,8 @@ type visit struct {
 	count int
 
 	is_hidden bool
+	// Whether every point that is showing is selected.
+	is_selected bool
 }
 
 // contains is whether a time is during the visit.

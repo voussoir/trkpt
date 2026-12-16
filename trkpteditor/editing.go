@@ -281,7 +281,7 @@ func (gui *editor) adjust_density_for_unsaved() {
 
 // reload reads what is showing again, for when it's out of date.
 func (gui *editor) reload() {
-	gui.visits = visits_panel{alone: -1}
+	gui.forget_visits()
 	gui.wanted = &wanted_times{times: gui.times}
 }
 

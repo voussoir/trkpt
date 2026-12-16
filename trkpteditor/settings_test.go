@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -20,7 +21,7 @@ func TestSettingsAreRemembered(t *testing.T) {
 		}
 	}
 	first.drag(f32.Pt(60, test_panels_top+14), f32.Pt(500, 300), f32.Pt(600, 200))
-	first.gui.handle_menu(menu_days)
+	first.gui.handle_menu(menu_tracks)
 	first.gui.handle_menu(menu_timeline)
 	first.gui.handle_menu(menu_dark_mode)
 	theme = &light_theme
@@ -30,7 +31,7 @@ func TestSettingsAreRemembered(t *testing.T) {
 	if !theme.is_dark {
 		t.Error("dark mode was forgotten")
 	}
-	if second.gui.panels.is_open(panel_timeline) || second.gui.panels.is_open(panel_days) {
+	if second.gui.panels.is_open(panel_timeline) || second.gui.panels.is_open(panel_tracks) {
 		t.Error("a closed panel came back")
 	}
 	if !reflect.DeepEqual(first.gui.current_settings(), second.gui.current_settings()) {
@@ -58,8 +59,8 @@ func TestBadSettingsAreIgnored(t *testing.T) {
 		t.Error("an empty file lost the panels")
 	}
 	tester.gui.apply_settings(&settings{
-		LeftDock: saved_dock{Groups: []saved_group{{Panels: []panel_id{"unknown", panel_days, panel_days}}}},
-		Floating: []panel_id{panel_days, panel_details},
+		LeftDock: saved_dock{Groups: []saved_group{{Panels: []panel_id{"unknown", panel_tracks, panel_tracks}}}},
+		Floating: []panel_id{panel_tracks, panel_details},
 	})
 	tester.frame()
 	count := 0
@@ -77,10 +78,51 @@ func TestResetPanels(t *testing.T) {
 	usual := tester.gui.current_settings()
 	tester.gui.panels.undock(panel_details)
 	tester.gui.panels.raise(panel_details)
-	tester.gui.handle_menu(menu_days)
+	tester.gui.handle_menu(menu_tracks)
 	tester.gui.handle_menu(menu_reset_panels)
 	if !reflect.DeepEqual(tester.gui.current_settings(), usual) {
 		t.Error("the panels are not back where they started")
+	}
+}
+
+func TestSettingsFromWhenDaysAndVisitsWereSeparate(t *testing.T) {
+	const size = `"x": 60, "y": 40, "width": 300, "height": 320`
+	for _, example := range []struct {
+		name          string
+		days, visits  bool
+		left          string
+		floating      string
+		want_left     []panel_id
+		want_floating []panel_id
+		want_open     bool
+	}{
+		{"together", true, false, `"days", "visits", "homepoints"`, ``, []panel_id{panel_tracks, panel_homepoints}, nil, true},
+		{"only visits", false, true, `"homepoints", "visits"`, `"days"`, []panel_id{panel_homepoints, panel_tracks}, nil, true},
+		{"floating", true, true, `"homepoints"`, `"visits", "days"`, []panel_id{panel_homepoints}, []panel_id{panel_tracks}, true},
+		{"closed", false, false, `"homepoints", "days"`, `"visits"`, []panel_id{panel_homepoints, panel_tracks}, nil, false},
+	} {
+		path := filepath.Join(t.TempDir(), "settings.json")
+		old := fmt.Sprintf(`{
+			"panels": {"days": {"is_open": %v, %s}, "visits": {"is_open": %v, %s}},
+			"left_dock": {"size": 310, "groups": [{"panels": [%s], "active": "visits", "weight": 1}]},
+			"floating": [%s]
+		}`, example.days, size, example.visits, size, example.left, example.floating)
+		if err := os.WriteFile(path, []byte(old), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		tester := new_editor_tester(t)
+		tester.gui.apply_settings(load_settings(path))
+		tester.frame()
+		panels := tester.gui.panels
+		if got := panels.left.Groups[0].Panels; !reflect.DeepEqual(got, example.want_left) {
+			t.Errorf("%s: the left dock has %v", example.name, got)
+		}
+		if !reflect.DeepEqual(panels.floating, example.want_floating) {
+			t.Errorf("%s: %v is floating", example.name, panels.floating)
+		}
+		if panels.is_open(panel_tracks) != example.want_open || panels.panels[panel_tracks].state.Width != 300 {
+			t.Errorf("%s: Tracks has %+v", example.name, panels.panels[panel_tracks].state)
+		}
 	}
 }
 
@@ -112,9 +154,9 @@ func TestSettingsFromBeforeTheTimelineWasAPanel(t *testing.T) {
 		tester.gui.apply_settings(load_settings(path))
 		tester.frame()
 		panels := tester.gui.panels
-		expect_dock(t, "left", panels.left, []panel_id{panel_days, panel_visits, panel_homepoints})
+		expect_dock(t, "left", panels.left, []panel_id{panel_tracks, panel_homepoints})
 		expect_dock(t, "bottom", panels.bottom, []panel_id{panel_timeline})
-		if panels.left.Size != 310 || panels.left.Groups[0].Active != panel_visits {
+		if panels.left.Size != 310 || panels.left.Groups[0].Active != panel_tracks {
 			t.Errorf("the left dock is %v wide and shows %s", panels.left.Size, panels.left.Groups[0].Active)
 		}
 		if !reflect.DeepEqual(panels.floating, []panel_id{panel_details}) {

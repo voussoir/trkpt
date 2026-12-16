@@ -44,6 +44,8 @@ type loaded_view struct {
 
 	// Whether the map should move to show the tracks.
 	should_fit bool
+	// Whether this is a segment that was isolated.
+	is_trip bool
 }
 
 // A device_track is the points from one device, in order of time.
@@ -231,6 +233,7 @@ func (source *loader) open_trip(path string, device_id string, start_time int64,
 			return err
 		}
 		view.should_fit = true
+		view.is_trip = true
 		return read_times(ctx, connection, view, time_range{start: first, end: last + 1})
 	})
 }

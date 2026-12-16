@@ -64,7 +64,7 @@ func TestLoadingDoesNotWaitForTheMouse(t *testing.T) {
 		t.Fatalf("there are %d days", len(gui.days.rows))
 	}
 	second := gui.days.rows[1].day
-	tester.click_as_gio(t, 100, toolbar_height_dp+panel_title_dp+pinned_row_dp+day_row_dp*1.5)
+	tester.click_as_gio(t, 100, toolbar_height_dp+panel_title_dp+2*pinned_row_dp+day_row_dp*1.5)
 	finish(second)
 
 	// Typing a time also loads something.

@@ -17,13 +17,13 @@ const test_panels_top = toolbar_height_dp
 func new_panels_tester(t *testing.T) *editor_tester {
 	tester := new_editor_tester(t)
 	tester.gui.panels.left.Groups = []*dock_group{
-		{Panels: []panel_id{panel_visits}, Active: panel_visits, Weight: 0.3},
-		{Panels: []panel_id{panel_days}, Active: panel_days, Weight: 0.7},
+		{Panels: []panel_id{panel_homepoints}, Active: panel_homepoints, Weight: 0.3},
+		{Panels: []panel_id{panel_tracks}, Active: panel_tracks, Weight: 0.7},
 	}
 	tester.gui.panels.right.Groups = nil
 	tester.gui.panels.bottom.Groups = nil
 	// Short enough to have room to move in the test window.
-	tester.gui.panels.panels[panel_visits].state.Height = 200
+	tester.gui.panels.panels[panel_homepoints].state.Height = 200
 	tester.frame()
 	tester.frame()
 	return tester
@@ -49,12 +49,12 @@ func TestDraggingAPanelOutMakesItFloat(t *testing.T) {
 	panels := tester.gui.panels
 	tester.drag(f32.Pt(60, test_panels_top+14), f32.Pt(80, test_panels_top+20), f32.Pt(500, 300))
 
-	expect_dock(t, "left", panels.left, []panel_id{panel_days})
-	if !reflect.DeepEqual(panels.floating, []panel_id{panel_visits}) {
+	expect_dock(t, "left", panels.left, []panel_id{panel_tracks})
+	if !reflect.DeepEqual(panels.floating, []panel_id{panel_homepoints}) {
 		t.Fatalf("%v is floating", panels.floating)
 	}
 	// The title must still be under the mouse.
-	bounds := panels.floating_bounds(panels.panels[panel_visits])
+	bounds := panels.floating_bounds(panels.panels[panel_homepoints])
 	title := image.Rect(bounds.Min.X, bounds.Min.Y, bounds.Max.X, bounds.Min.Y+panel_title_dp)
 	if !image.Pt(500, 300-test_panels_top).In(title) {
 		t.Errorf("the title is at %v", title)
@@ -62,7 +62,7 @@ func TestDraggingAPanelOutMakesItFloat(t *testing.T) {
 
 	// Then move it while it floats.
 	tester.drag(f32.Pt(500, 300), f32.Pt(540, 330))
-	if moved := panels.floating_bounds(panels.panels[panel_visits]); moved != bounds.Add(image.Pt(40, 30)) {
+	if moved := panels.floating_bounds(panels.panels[panel_homepoints]); moved != bounds.Add(image.Pt(40, 30)) {
 		t.Errorf("it moved from %v to %v", bounds, moved)
 	}
 }
@@ -84,11 +84,11 @@ func TestDocking(t *testing.T) {
 		right  [][]panel_id
 		bottom [][]panel_id
 	}{
-		{"empty side", f32.Pt(990, 300), [][]panel_id{{panel_days}}, [][]panel_id{{panel_visits}}, nil},
-		{"as a tab", f32.Pt(100, test_panels_top+10), [][]panel_id{{panel_days, panel_visits}}, nil, nil},
-		{"above", f32.Pt(100, test_panels_top+100), [][]panel_id{{panel_visits}, {panel_days}}, nil, nil},
-		{"bottom", f32.Pt(500, 590), [][]panel_id{{panel_days}}, nil, [][]panel_id{{panel_visits}}},
-		{"below", f32.Pt(100, 560), [][]panel_id{{panel_days}, {panel_visits}}, nil, nil},
+		{"empty side", f32.Pt(990, 300), [][]panel_id{{panel_tracks}}, [][]panel_id{{panel_homepoints}}, nil},
+		{"as a tab", f32.Pt(100, test_panels_top+10), [][]panel_id{{panel_tracks, panel_homepoints}}, nil, nil},
+		{"above", f32.Pt(100, test_panels_top+100), [][]panel_id{{panel_homepoints}, {panel_tracks}}, nil, nil},
+		{"bottom", f32.Pt(500, 590), [][]panel_id{{panel_tracks}}, nil, [][]panel_id{{panel_homepoints}}},
+		{"below", f32.Pt(100, 560), [][]panel_id{{panel_tracks}, {panel_homepoints}}, nil, nil},
 	} {
 		tester := new_panels_tester(t)
 		tester.drag(f32.Pt(60, test_panels_top+14), middle, example.drop)
@@ -110,15 +110,15 @@ func TestDocking(t *testing.T) {
 func TestClosingAndReopeningAPanel(t *testing.T) {
 	tester := new_panels_tester(t)
 	tester.click(250-panel_title_dp/2, test_panels_top+panel_title_dp/2)
-	if tester.gui.panels.is_open(panel_visits) || tester.checked[menu_visits] {
+	if tester.gui.panels.is_open(panel_homepoints) || tester.checked[menu_homepoints] {
 		t.Fatal("the X did not close the panel")
 	}
-	tester.gui.handle_menu(menu_visits)
+	tester.gui.handle_menu(menu_homepoints)
 	tester.frame()
-	if !tester.gui.panels.is_open(panel_visits) || !tester.checked[menu_visits] {
+	if !tester.gui.panels.is_open(panel_homepoints) || !tester.checked[menu_homepoints] {
 		t.Error("the menu did not open the panel again")
 	}
-	expect_dock(t, "left", tester.gui.panels.left, []panel_id{panel_visits}, []panel_id{panel_days})
+	expect_dock(t, "left", tester.gui.panels.left, []panel_id{panel_homepoints}, []panel_id{panel_tracks})
 }
 
 func TestHidePanelsGivesTheMapTheWindow(t *testing.T) {
@@ -181,7 +181,7 @@ func TestPanelsStayInsideASmallerWindow(t *testing.T) {
 	tester.drag(f32.Pt(60, test_panels_top+14), f32.Pt(500, 300), f32.Pt(900, 500))
 	panels := tester.gui.panels
 	panels.size = image.Pt(400, 300)
-	bounds := panels.floating_bounds(panels.panels[panel_visits])
+	bounds := panels.floating_bounds(panels.panels[panel_homepoints])
 	if !bounds.In(image.Rect(0, 0, 400, 300)) {
 		t.Errorf("the panel is at %v", bounds)
 	}

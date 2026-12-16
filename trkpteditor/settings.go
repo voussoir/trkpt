@@ -168,6 +168,43 @@ func (gui *editor) current_settings() settings {
 	return current
 }
 
+// merge_old_panels is for settings from when Days and Visits were separate panels.
+// Tracks takes the place of whichever is found first.
+func (saved *settings) merge_old_panels() {
+	is_old := func(id panel_id) bool { return id == "days" || id == "visits" }
+	if _, is_new := saved.Panels[panel_tracks]; is_new {
+		return
+	}
+	for _, id := range []panel_id{"days", "visits"} {
+		state, ok := saved.Panels[id]
+		if !ok {
+			continue
+		}
+		if merged, ok := saved.Panels[panel_tracks]; ok {
+			merged.IsOpen = merged.IsOpen || state.IsOpen
+			state = merged
+		}
+		saved.Panels[panel_tracks] = state
+	}
+	rename := func(ids []panel_id) {
+		for index, id := range ids {
+			if is_old(id) {
+				ids[index] = panel_tracks
+			}
+		}
+	}
+	for _, side := range []*saved_dock{&saved.LeftDock, &saved.RightDock, &saved.BottomDock} {
+		for index := range side.Groups {
+			group := &side.Groups[index]
+			rename(group.Panels)
+			if is_old(group.Active) {
+				group.Active = panel_tracks
+			}
+		}
+	}
+	rename(saved.Floating)
+}
+
 // apply_settings ignores anything that doesn't make sense, since the file can be
 // edited by hand, or come from another version.
 func (gui *editor) apply_settings(saved *settings) {
@@ -180,6 +217,7 @@ func (gui *editor) apply_settings(saved *settings) {
 		gui.view.brush_radius = saved.BrushRadius
 		gui.view.resize_brush(1)
 	}
+	saved.merge_old_panels()
 	for id, state := range saved.Panels {
 		if current, ok := gui.panels.panels[id]; ok && state.Width > 0 && state.Height > 0 {
 			current.state = state

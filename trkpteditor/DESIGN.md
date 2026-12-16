@@ -1,7 +1,7 @@
 trkpteditor design
 ==================
 
-Status: milestones 1 to 4 are done. Milestone 5 is partly done, and the rest is described in [Planned: the Tracks panel](#planned-the-tracks-panel). The other sections describe the program as it is now. See [Milestones](#milestones).
+Status: milestones 1 to 5 are done. See [Milestones](#milestones).
 
 trkpteditor is a desktop viewer and editor for trkpt databases. It shows recorded tracks on a map, lets you choose what to view by time or by place, and lets you edit trackpoints and homepoints. It can also export what you're viewing to GPX.
 
@@ -36,13 +36,13 @@ Not included: importing GPX, recording, merging databases, upgrading database sc
 - **Menu bar:** **File** contains Open, Save, Export to GPX and Quit. On a Mac, Quit is in the menu named after the program. **Edit** contains Undo, Redo and the tools. **View** shows or hides each panel and switches between light and dark. It also has Zoom in, Zoom out and Fit track.
 - **Toolbar:** Undo, Redo and Save, then the tools: Select, the rectangle, the lasso, the restore brush and the eraser. After those, there's room for messages, such as the number of unsaved changes. The version number is at the right end. The size of the brush is shown over the map.
 - **Center:** the map.
-- **Panels:** Days, Visits, Homepoints, Details and Timeline.
+- **Panels:** Tracks, Homepoints, Details and Timeline.
 
 Light and dark apply to the map and interface together. Dark mode inverts the OSM tiles, as trkpt does.
 
 ### Panels
 
-Panels start docked: Days, Visits and Homepoints as tabs on the left, Details on the right, and Timeline along the bottom.
+Panels start docked: Tracks and Homepoints as tabs on the left, Details on the right, and Timeline along the bottom.
 
 - **Float:** drag a panel by its title bar, or a tab by its label, to detach it. It then floats over the map and can be moved anywhere inside the main window.
 - **Dock:** drag it to the left, right or bottom edge. Dropping it on another panel's title makes it a tab there, and dropping it on either half of a docked panel puts it on that side.
@@ -55,6 +55,18 @@ The main window's position, size and maximized state are remembered too. Gio can
 
 Panels can't leave the main window. Gio supports several windows but can't set their positions, so separate windows would need extra code for each platform.
 
+### Tracks panel
+
+This lists either days or visits, because only one of them applies at a time. **When was I here**, Previous and Next stay at the top.
+
+| | Days | During When was I here |
+|---|---|---|
+| List | Every day with points | The visits to the area |
+| Previous, Next | The previous or next day | The earlier or later visit, skipping unticked ones |
+| **When was I here** button | Searches the area on the map | Searches again, at the map's new position |
+
+Settings from when these were separate Days and Visits panels still work. Tracks takes the place of whichever is found first.
+
 ### Timeline panel
 
 The title bar has the typed start and end times, and the time zone. If the panel is too narrow, they move below the title.
@@ -64,7 +76,7 @@ Each device has a row, like the layers in a drawing program or the tracks in an 
 Every device starts visible and unlocked. Locked and hidden devices have faded names:
 
 - **Locked** devices stay visible, but editing tools don't affect them.
-- **Hidden** devices keep their rows, but the rows are empty. Days that only have their points are left out of the Days panel and skipped by the previous and next day buttons.
+- **Hidden** devices keep their rows, but the rows are empty. Days that only have their points are left out of the list of days and skipped by the previous and next day buttons.
 
 ### Details panel
 
@@ -97,9 +109,8 @@ There are two ways to choose points:
 
 ### By time
 
-When a database is opened, today is loaded. If today has no points, the most recent day that has some is loaded instead, and the timeline and the Days panel make that clear.
+When a database is opened, today is loaded. If today has no points, the most recent day that has some is loaded instead, and the timeline and the Tracks panel make that clear.
 
-- The previous and next day buttons stay at the top of the Days panel.
 - Click a day to load it, or Shift-click for a span. A range can cross midnight.
 - The timeline shows point density for each device. Scroll to zoom from hours to months, drag the ends to resize the range, or drag the middle to move it. Dragging from outside the range selects a new one. Dragging anywhere with the right or middle button pans.
 - Typed times give exact ranges.
@@ -108,20 +119,23 @@ When a database is opened, today is loaded. If today has no points, the most rec
 ### By place: When was I here
 
 1. Move the map to a place, by panning or choosing a homepoint.
-2. Press **When was I here**, at the top of the Visits panel.
+2. Press **When was I here**, at the top of the Tracks panel.
 
 As in trkpt, this shows every point inside the area visible on the map, from any date. The start and end times change to the earliest and latest of those points.
 
-The **Visits** panel then divides those points into separate visits, showing each one's date, arrival time, length, device and number of points:
+The Tracks panel then divides those points into separate visits, showing each one's date, arrival time, length, device and number of points:
 
-- All visits are ticked at first. Untick one to hide it, which also protects it from editing.
-- Click a visit to view it alone.
-- **Show whole trip** extends a visit in both directions until it reaches a gap over 5 minutes, like trkpt's `expand_to_trkseg_bounds`.
+- All visits are ticked at first. Untick one to hide it, which also protects it from editing. Nothing else hides or shows visits.
+- Click a visit to select its points, or Shift-click to add them to the selection. An unticked visit can't be clicked. A visit is highlighted while all of its points are selected, however that was done.
+- If the whole visit is already in view, the map doesn't move, so clicking through several visits isn't disorienting. Otherwise it pans, and only zooms out if the visit doesn't fit.
+- To see a whole trip, click a visit and choose **Isolate segment**. This extends it in both directions until it reaches a gap over 5 minutes, like trkpt's `expand_to_trkseg_bounds`.
 - Narrowing the time range also narrows the list of visits.
 
 A visit is a run of one device's points inside the area, with no gap over 5 minutes. This is trkpt's `STOP_OVER_THRESHOLD`. Erased points still count towards this, so erasing the middle of a long stay doesn't split it into two visits. A visit that is completely erased is only listed while the restore brush is in use.
 
-The area is outlined and stays fixed while you pan. It only changes when you press **When was I here** again.
+The area is outlined and stays fixed while you pan. It only changes when you press **When was I here** again. The X above the visits removes the outline and returns to the list of days and the dates from before the search, without moving the map.
+
+**Back to visits.** Isolating a segment during When was I here switches to the list of days, with a button such as **Back to 17 visits** at the top. It brings back the outline, the list, the ticks and the position of the map. Without it, looking at a whole trip would mean finding the place, searching and unticking visits all over again. Choosing a day or searching again discards the old visits.
 
 Changing what's shown never discards unsaved edits.
 
@@ -299,7 +313,7 @@ A crash loses unsaved edits. A crash during a save doesn't leave it half done, b
 - **Version:** `version.go` defines `const VERSION = "0.1.0"`. The User-Agent, GPX files and Windows build details all take the number from there, so it only needs changing in one place.
 - **SQLite:** `modernc.org/sqlite` is pure Go, which keeps the `CGO_ENABLED=0` Windows build used for PGUI. Tests confirm that it supports the R-tree and runs trkpt's triggers correctly.
 - **Memory:** points being viewed are loaded into memory. Edits are kept separately, so they survive changing the view.
-- **Large files:** the whole database is never loaded at once. Loading a time range uses an index, so it doesn't depend on the size of the file. Listing every day that has points does have to read the whole table, so the Days panel and timeline fill in while the map is already usable.
+- **Large files:** the whole database is never loaded at once. Loading a time range uses an index, so it doesn't depend on the size of the file. Listing every day that has points does have to read the whole table, so the list of days and the timeline fill in while the map is already usable.
 - **Drawing:** start simply, by drawing every point in view. Points that land on the same pixel are skipped. Gio crashes if it's given too much at once, so very large drawings are spread over several frames.
 - **File dialogs:** `gioui.org/x/explorer`. Dropping files onto the window isn't planned, because Gio doesn't appear to support it.
 - **Panels:** Gio has no docking or floating panels, so these are our own code. Their positions are saved with the other settings.
@@ -309,34 +323,11 @@ A crash loses unsaved edits. A crash during a save doesn't leave it half done, b
 - **Icons:** after changing an icon in the Android app, run `go run ./tools/convert_icons`.
 - **Testing:** automated tests use generated databases with the version 3 schema, never a real one. Most important are the brush, the save checks, undo and GPX output.
 
-## Planned: the Tracks panel
-
-The selection that this depends on is finished.
-
-**Why:** When was I here is a mode, but nothing says how to leave it, and other actions end it without saying so. Visits can be hidden in two ways, by unticking them or by viewing another one alone. **Show whole trip** and **Isolate segment** do the same thing.
-
-This replaces the Days and Visits panels, because only one of them applies at a time. Saved layouts and the **View** menu change to match. **When was I here**, Previous and Next stay at the top, and the list below shows either days or visits.
-
-| | Days | When was I here |
-|---|---|---|
-| List | Every day with points | The visits to the area |
-| Previous, Next | The previous or next day | The earlier or later visit, skipping unticked ones |
-| **When was I here** button | Searches the area on the map | Searches again, at the map's new position |
-
-During When was I here, a line above the list has the number of visits, All, None and an X. The X removes the outline and returns to the days list and the dates from before the search.
-
-- Only the tick boxes hide and show visits.
-- Clicking a visit selects its points, and doesn't hide anything. An unticked visit can't be clicked.
-- If the whole visit is already in view, the map doesn't move, so clicking through several visits isn't disorienting. Otherwise it pans, and only zooms out if the visit doesn't fit.
-- **Show whole trip** goes away. Click a visit and choose **Isolate segment** instead.
-
-**Back to visits.** Isolating a segment during When was I here switches to the days list, with a button such as **Back to 17 visits** at the top. It brings back the outline, the list, the ticks and the position of the map. Without it, looking at a whole trip would mean finding the place, searching and unticking visits all over again. Choosing a day or pressing **When was I here** discards the old visits.
-
 ## Milestones
 
 1. **Foundation (done).** Confirm that the SQLite driver can read the R-tree and run the triggers, show the map, and convert the icons.
 2. **Viewer (done).** Docked and floating panels, devices, days, time range, When was I here, visits, homepoints, details and GPX export. Never writes to the database.
 3. **Eraser and saving (done).** Eraser, restore brush, undo and Save.
 4. **Remaining editing (done).** Homepoint editing, select, drag, lasso, interpolate, straighten and isolate.
-5. **One selection (done) and the Tracks panel (planned).** See [the plan](#planned-the-tracks-panel).
+5. **One selection and the Tracks panel (done).** The same selection for every tool, described by the Details panel, dragging several points, and days and visits in one panel.
 6. **Later ideas.** Automatic cloud detection, removing old points inside homepoints, a heatmap for very large ranges, and crash recovery.
