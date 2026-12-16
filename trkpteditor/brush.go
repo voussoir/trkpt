@@ -30,11 +30,16 @@ const (
 	tool_move map_tool = iota
 	tool_eraser
 	tool_restore
+	tool_lasso
 )
 
 // is_brush_ready is whether pressing the mouse button would begin a stroke.
 func (view *map_view) is_brush_ready() bool {
-	return view.tool != tool_move && !view.is_space_held
+	return (view.tool == tool_eraser || view.tool == tool_restore) && !view.is_space_held
+}
+
+func (view *map_view) is_lasso_ready() bool {
+	return view.tool == tool_lasso && !view.is_space_held
 }
 
 func (view *map_view) resize_brush(factor float32) {
@@ -74,6 +79,10 @@ func (view *map_view) end_stroke(is_finished bool) {
 
 // layout_brush draws the outline of the brush around the mouse.
 func (view *map_view) layout_brush(gtx layout.Context) {
+	if view.is_lasso_ready() || view.outline != nil {
+		pointer.CursorCrosshair.Add(gtx.Ops)
+		return
+	}
 	if !view.is_brush_ready() && !view.is_stroking {
 		return
 	}
@@ -106,6 +115,8 @@ type dot struct {
 type dot_layer struct {
 	dots      []dot
 	is_hollow bool
+	// Whether the middles of the circles are the accent color.
+	is_accented bool
 
 	operations      op.Ops
 	prepared        op.CallOp
@@ -187,7 +198,11 @@ func (layer *dot_layer) prepare(camera *map_camera) {
 			batch := centers[start:min(len(centers), start+points_per_path)]
 			draw_octagons(&layer.operations, batch, outline, device_color(device_index))
 			if layer.is_hollow {
-				draw_octagons(&layer.operations, batch, inside, theme.background)
+				middle := theme.background
+				if layer.is_accented {
+					middle = theme.accent
+				}
+				draw_octagons(&layer.operations, batch, inside, middle)
 			}
 		}
 	}

@@ -22,6 +22,7 @@ func (gui *editor) select_homepoint(home homepoint) {
 }
 
 func (gui *editor) deselect() {
+	gui.pairing = nil
 	gui.view.has_home = false
 	gui.view.selected_point = nil
 }

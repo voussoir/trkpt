@@ -17,11 +17,9 @@ const (
 )
 
 type details_panel struct {
-	list           scroll_list
-	values         []widget.Selectable
-	start_button   widget.Clickable
-	end_button     widget.Clickable
-	segment_button widget.Clickable
+	list          scroll_list
+	values        []widget.Selectable
+	point_buttons [6]widget.Clickable
 }
 
 type detail struct {
@@ -76,28 +74,24 @@ func track_details(track device_track, stats track_stats) []detail {
 	}
 }
 
+// point_actions are the buttons for the selected point.
+var point_actions = []struct {
+	action menu_action
+	icon   string
+	label  string
+}{
+	{menu_delete, "delete", "Delete point"},
+	{menu_interpolate, "interpolate", "Interpolate"},
+	{menu_straighten, "straighten", "Straighten"},
+	{menu_use_start, "start_here", "Use as start"},
+	{menu_use_end, "end_here", "Use as end"},
+	{menu_isolate, "isolate_segment", "Isolate segment"},
+}
+
 func (gui *editor) handle_details(gtx layout.Context) {
-	panel := &gui.details
-	point := gui.view.selected_point
-	for panel.start_button.Clicked(gtx) {
-		if point != nil {
-			gui.show_times(time_range{start: point.time, end: max(gui.times.end, point.time+1)}, false)
-		}
-	}
-	for panel.end_button.Clicked(gtx) {
-		if point != nil {
-			gui.show_times(time_range{start: min(gui.times.start, point.time), end: point.time + 1}, false)
-		}
-	}
-	for panel.segment_button.Clicked(gtx) {
-		if point == nil {
-			continue
-		}
-		start, end, ok := gui.view.tracks.find_segment(*point)
-		if ok {
-			gui.problem = ""
-			gui.wanted = nil
-			gui.source.open_trip(gui.current.path, point.device_id, start, end)
+	for index, current := range point_actions {
+		for gui.details.point_buttons[index].Clicked(gtx) {
+			gui.handle_menu(current.action)
 		}
 	}
 }
@@ -124,23 +118,23 @@ func (gui *editor) layout_details_panel(gtx layout.Context) layout.Dimensions {
 		rows = append(rows, layout.Spacer{Height: ui_wide_gap_dp}.Layout)
 	}
 
+	add_button := func(button *widget.Clickable, look button_look) {
+		rows = append(rows, func(gtx layout.Context) layout.Dimensions {
+			gtx.Constraints.Min.X = gtx.Constraints.Max.X
+			gtx.Constraints.Min.Y = gtx.Dp(detail_button_dp)
+			return gui.kit.button(gtx, button, look)
+		})
+	}
+
 	home, has_home := gui.selected_homepoint()
 	switch {
 	case gui.view.selected_point != nil:
 		add_details(point_details(*gui.view.selected_point, gui.location))
 		add_gap()
-		for _, action := range []struct {
-			button *widget.Clickable
-			look   button_look
-		}{
-			{&panel.start_button, button_look{icon: "start_here", label: "Use as start"}},
-			{&panel.end_button, button_look{icon: "end_here", label: "Use as end"}},
-			{&panel.segment_button, button_look{icon: "isolate_segment", label: "Isolate segment"}},
-		} {
-			rows = append(rows, func(gtx layout.Context) layout.Dimensions {
-				gtx.Constraints.Min.X = gtx.Constraints.Max.X
-				gtx.Constraints.Min.Y = gtx.Dp(detail_button_dp)
-				return gui.kit.button(gtx, action.button, action.look)
+		for index, current := range point_actions {
+			add_button(&panel.point_buttons[index], button_look{
+				icon: current.icon, label: current.label,
+				is_selected: gui.pairing != nil && gui.pairing.action == current.action,
 			})
 		}
 	case has_home:

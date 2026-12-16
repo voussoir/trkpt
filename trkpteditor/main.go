@@ -73,6 +73,7 @@ func run(path string) error {
 	gui.set_menu_enabled = menu_bar.set_enabled
 	gui.set_menu_checked = menu_bar.set_checked
 	gui.set_unsaved = menu_bar.set_unsaved
+	gui.show_popup = menu_bar.popup
 	gui.handle_shortcuts = !menus_handle_shortcuts
 
 	dialogs := new_file_dialogs(window)

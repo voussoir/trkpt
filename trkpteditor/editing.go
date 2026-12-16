@@ -2,22 +2,19 @@ package main
 
 import (
 	"fmt"
-	"image"
 	"math"
 	"path/filepath"
 	"strings"
 
 	"gioui.org/io/key"
 	"gioui.org/layout"
-	"gioui.org/op"
-	"gioui.org/unit"
 	"gioui.org/widget"
 	"gioui.org/widget/material"
 )
 
 const (
-	brush_panel_width_dp  = 250
-	brush_panel_height_dp = 64
+	tool_panel_width_dp  = 250
+	tool_panel_height_dp = 64
 )
 
 // A stroke is being drawn with the eraser or the restore brush.
@@ -31,6 +28,7 @@ type editing_controls struct {
 	move_button    widget.Clickable
 	eraser_button  widget.Clickable
 	restore_button widget.Clickable
+	lasso_button   widget.Clickable
 	undo_button    widget.Clickable
 	redo_button    widget.Clickable
 	save_button    widget.Clickable
@@ -55,10 +53,15 @@ const (
 )
 
 func (gui *editor) set_tool(tool map_tool) {
-	gui.view.end_stroke(false)
+	gui.view.cancel()
+	gui.pairing = nil
 	gui.view.tool = tool
 	if tool != tool_move {
 		gui.deselect()
+	}
+	if tool != tool_lasso {
+		gui.lassoed = nil
+		gui.refresh_lassoed()
 	}
 	// The visits that are completely erased are only listed for restoring.
 	gui.update_visit_rows()
@@ -118,6 +121,7 @@ func (gui *editor) after_edit(step edit_step) {
 	gui.density.adjust(erased, -1)
 	gui.density.adjust(restored, 1)
 	gui.problem = ""
+	gui.pairing = nil
 	if len(step.homes) > 0 {
 		gui.refresh_homepoints()
 	}
@@ -129,14 +133,14 @@ func (gui *editor) after_edit(step edit_step) {
 }
 
 func (gui *editor) undo() {
-	gui.view.end_stroke(false)
+	gui.view.cancel()
 	if step, ok := gui.edits.undo(); ok {
 		gui.after_edit(step)
 	}
 }
 
 func (gui *editor) redo() {
-	gui.view.end_stroke(false)
+	gui.view.cancel()
 	if step, ok := gui.edits.redo(); ok {
 		gui.after_edit(step)
 	}
@@ -182,7 +186,7 @@ func (gui *editor) update_title() {
 // save writes the unsaved changes in the background. The function is called
 // afterwards, unless something went wrong.
 func (gui *editor) save(skip_conflicts bool, afterwards func()) {
-	gui.view.end_stroke(false)
+	gui.view.cancel()
 	if gui.is_saving || gui.current == nil {
 		return
 	}
@@ -363,6 +367,9 @@ func (gui *editor) handle_tool_keys(gtx layout.Context) {
 			key.Filter{Name: "M"},
 			key.Filter{Name: "E"},
 			key.Filter{Name: "R"},
+			key.Filter{Name: "L"},
+			key.Filter{Name: key.NameDeleteForward},
+			key.Filter{Name: key.NameDeleteBackward},
 			key.Filter{Name: "["},
 			key.Filter{Name: "]"},
 		)
@@ -382,11 +389,19 @@ func (gui *editor) handle_tool_keys(gtx layout.Context) {
 		}
 		switch pressed.Name {
 		case key.NameEscape:
-			if gui.view.is_stroking {
-				gui.view.end_stroke(false)
-			} else {
+			switch {
+			case gui.view.cancel():
+			case gui.pairing != nil:
+				gui.pairing = nil
+			case gui.view.tool != tool_move:
 				gui.set_tool(tool_move)
+			default:
+				gui.deselect()
 			}
+		case key.NameDeleteForward, key.NameDeleteBackward:
+			gui.delete_selected()
+		case "L":
+			gui.set_tool(tool_lasso)
 		case "M":
 			gui.set_tool(tool_move)
 		case "E":
@@ -413,6 +428,9 @@ func (gui *editor) handle_editing(gtx layout.Context) {
 	for controls.restore_button.Clicked(gtx) {
 		gui.set_tool(tool_restore)
 	}
+	for controls.lasso_button.Clicked(gtx) {
+		gui.set_tool(tool_lasso)
+	}
 	for controls.undo_button.Clicked(gtx) {
 		gui.undo()
 	}
@@ -436,6 +454,7 @@ func (gui *editor) layout_tool_buttons(gtx layout.Context) layout.Dimensions {
 		button(&controls.move_button, "move_map", tool_move),
 		button(&controls.eraser_button, "eraser", tool_eraser),
 		button(&controls.restore_button, "restore", tool_restore),
+		button(&controls.lasso_button, "lasso", tool_lasso),
 	)
 }
 
@@ -454,12 +473,18 @@ func (gui *editor) layout_save_buttons(gtx layout.Context) layout.Dimensions {
 	)
 }
 
-// layout_brush_panel shows the size of the brush, at the top left of the map.
+func (gui *editor) layout_tool_controls(gtx layout.Context) layout.Dimensions {
+	switch gui.view.tool {
+	case tool_eraser, tool_restore:
+		return gui.layout_brush_panel(gtx)
+	case tool_lasso:
+		return gui.layout_lasso_panel(gtx)
+	}
+	return layout.Dimensions{}
+}
+
 func (gui *editor) layout_brush_panel(gtx layout.Context) layout.Dimensions {
 	view := gui.view
-	if view.tool == tool_move {
-		return layout.Dimensions{}
-	}
 	slider := &gui.controls.size_slider
 	smallest, largest := math.Log(smallest_brush), math.Log(largest_brush)
 	if slider.Update(gtx) {
@@ -477,29 +502,9 @@ func (gui *editor) layout_brush_panel(gtx layout.Context) layout.Dimensions {
 		message, message_color = "Every visible device is locked", theme.problem
 	}
 
-	margin := gtx.Dp(map_margin_dp)
-	size := image.Pt(
-		min(gtx.Dp(brush_panel_width_dp), gtx.Constraints.Max.X-2*margin),
-		gtx.Dp(brush_panel_height_dp),
-	)
-	defer op.Offset(image.Pt(margin, margin)).Push(gtx.Ops).Pop()
-	fill(gtx, image.Rectangle{Max: size}, theme.background)
-	stroke_rectangle(gtx, image.Rectangle{Max: size}, one_dp(gtx), theme.border)
-	block_pointer(gtx, size, &gui.controls.blocker)
-	padding := gtx.Dp(ui_padding_dp)
-	half := size.Y / 2
-	place(gtx, image.Rect(padding, gtx.Dp(4), size.X-padding, half), func(gtx layout.Context) layout.Dimensions {
-		return layout.Flex{Alignment: layout.Middle}.Layout(
-			gtx,
-			layout.Rigid(gui.kit.label_widget(name, theme.text)),
-			layout.Rigid(layout.Spacer{Width: unit.Dp(ui_gap_dp)}.Layout),
-			layout.Flexed(1, gui.kit.small_label_widget(message, message_color)),
-		)
-	})
-	place(gtx, image.Rect(0, half, size.X, size.Y-gtx.Dp(2)), func(gtx layout.Context) layout.Dimensions {
+	return gui.layout_tool_panel(gtx, name, message, message_color, &gui.controls.blocker, func(gtx layout.Context) layout.Dimensions {
 		return material.Slider(gui.kit.style, slider).Layout(gtx)
 	})
-	return layout.Dimensions{Size: size}
 }
 
 func (gui *editor) is_everything_locked() bool {

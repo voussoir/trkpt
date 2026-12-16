@@ -31,6 +31,11 @@ const (
 	mb_iconwarning = 0x0030
 	id_yes         = 6
 	id_no          = 7
+
+	// The first message that programs can use for themselves is WM_APP.
+	wm_show_popup   = 0x8000 + 0x100
+	tpm_right_click = 0x0002
+	tpm_return_id   = 0x0100
 )
 
 var (
@@ -40,6 +45,10 @@ var (
 	check_menu_item     = user32.NewProc("CheckMenuItem")
 	create_menu         = user32.NewProc("CreateMenu")
 	create_popup_menu   = user32.NewProc("CreatePopupMenu")
+	destroy_menu        = user32.NewProc("DestroyMenu")
+	get_cursor_position = user32.NewProc("GetCursorPos")
+	post_message        = user32.NewProc("PostMessageW")
+	track_popup_menu    = user32.NewProc("TrackPopupMenu")
 	def_window_proc     = user32.NewProc("DefWindowProcW")
 	enable_menu_item    = user32.NewProc("EnableMenuItem")
 	message_box         = user32.NewProc("MessageBoxW")
@@ -50,6 +59,8 @@ var (
 	menu_wndproc_callback = syscall.NewCallback(menu_wndproc)
 	menu_original_wndproc uintptr
 	menu_window_queue     *menu_queue
+	// The contents of the next popup menu.
+	popup_items = make(chan []menu_item, 1)
 )
 
 type native_menu struct {
@@ -102,13 +113,7 @@ func (bar *native_menu) install() {
 			log.Printf("Creating the %s menu: %v", contents.title, err)
 			continue
 		}
-		for _, item := range contents.items {
-			if item.is_separator() {
-				append_menu.Call(popup, mf_separator, 0, 0)
-				continue
-			}
-			append_menu_text(popup, mf_string, uintptr(item.action), item.windows_label())
-		}
+		append_menu_items(popup, contents.items)
 		append_menu_text(handle, mf_string|mf_popup, popup, contents.title)
 	}
 
@@ -120,6 +125,46 @@ func (bar *native_menu) install() {
 		return
 	}
 	bar.bar = handle
+}
+
+func append_menu_items(handle uintptr, items []menu_item) {
+	for _, item := range items {
+		if item.is_separator() {
+			append_menu.Call(handle, mf_separator, 0, 0)
+			continue
+		}
+		append_menu_text(handle, mf_string, uintptr(item.action), item.windows_label())
+	}
+}
+
+// popup shows a menu at the mouse. Windows waits inside TrackPopupMenu until the
+// menu is closed, so this is started by a message instead of being called from the
+// goroutine that draws the window, which would stop the window from being drawn.
+func (bar *native_menu) popup(items []menu_item) {
+	select {
+	case popup_items <- items:
+		post_message.Call(bar.hwnd, wm_show_popup, 0, 0)
+	default:
+		// Another one is about to be shown.
+	}
+}
+
+func show_popup(hwnd uintptr, items []menu_item) {
+	handle, _, err := create_popup_menu.Call()
+	if handle == 0 {
+		log.Printf("Creating a popup menu: %v", err)
+		return
+	}
+	defer destroy_menu.Call(handle)
+	append_menu_items(handle, items)
+	var position struct{ x, y int32 }
+	get_cursor_position.Call(uintptr(unsafe.Pointer(&position)))
+	chosen, _, _ := track_popup_menu.Call(
+		handle, tpm_right_click|tpm_return_id, uintptr(position.x), uintptr(position.y), 0, hwnd, 0,
+	)
+	if chosen != 0 {
+		menu_window_queue.choose(menu_action(chosen))
+	}
 }
 
 func append_menu_text(handle uintptr, flags uintptr, id uintptr, label string) {
@@ -207,6 +252,14 @@ func menu_wndproc(hwnd uintptr, message uintptr, wparam uintptr, lparam uintptr)
 	case message == wm_command && lparam == 0 && wparam>>16 == 0:
 		// The high word and lparam are zero when the source is a menu.
 		menu_window_queue.choose(menu_action(wparam & 0xffff))
+		return 0
+
+	case message == wm_show_popup:
+		select {
+		case items := <-popup_items:
+			show_popup(hwnd, items)
+		default:
+		}
 		return 0
 
 	case (message == wm_syskeydown || message == wm_syskeyup) && wparam == vk_f10:

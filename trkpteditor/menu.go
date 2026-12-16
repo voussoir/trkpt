@@ -36,6 +36,13 @@ const (
 	menu_move
 	menu_eraser
 	menu_restore
+	menu_lasso
+	menu_delete
+	menu_interpolate
+	menu_straighten
+	menu_use_start
+	menu_use_end
+	menu_isolate
 )
 
 // menu_panels are the items that show and hide panels.
@@ -94,6 +101,9 @@ func application_menus(include_quit bool) []menu {
 		{action: menu_move, label: "&Move map (M)"},
 		{action: menu_eraser, label: "&Eraser (E)"},
 		{action: menu_restore, label: "Restore &brush (R)"},
+		{action: menu_lasso, label: "&Lasso (L)"},
+		menu_separator,
+		{action: menu_delete, label: "&Delete (Del)"},
 	}}
 	view := menu{title: "&View", items: []menu_item{
 		{action: menu_zoom_in, label: "Zoom &in", shortcut: "+"},
@@ -115,6 +125,22 @@ func application_menus(include_quit bool) []menu {
 		{action: menu_dark_mode, label: "Dar&k mode", shortcut: "D"},
 	}}
 	return []menu{file, edit, view}
+}
+
+// context_menu lists what can be done with whatever was right-clicked.
+func (gui *editor) context_menu() []menu_item {
+	if gui.view.selected_point != nil {
+		return []menu_item{
+			{action: menu_delete, label: "&Delete point"},
+			{action: menu_interpolate, label: "&Interpolate with another point"},
+			{action: menu_straighten, label: "&Straighten to another point"},
+			menu_separator,
+			{action: menu_use_start, label: "Use as s&tart"},
+			{action: menu_use_end, label: "Use as &end"},
+			{action: menu_isolate, label: "Is&olate segment"},
+		}
+	}
+	return nil
 }
 
 func without_mnemonic(label string) string {

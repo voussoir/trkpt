@@ -38,6 +38,9 @@ func (bar *native_menu) ask(question prompt) prompt_answer {
 	return answer_cancel
 }
 
+// popup does nothing, because there are no native menus here.
+func (bar *native_menu) popup([]menu_item) {}
+
 func (bar *native_menu) set_title(title string) {
 	bar.window.Option(app.Title(title))
 }

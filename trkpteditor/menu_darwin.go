@@ -14,6 +14,8 @@ void trkpteditor_menu_set_enabled(int action, int enabled);
 void trkpteditor_menu_set_checked(int action, int checked);
 void trkpteditor_watch_quit(int action);
 void trkpteditor_set_unsaved(int unsaved);
+void trkpteditor_popup_begin(void);
+void trkpteditor_popup_show(void);
 void trkpteditor_ask(CFTypeRef view, const char *message, const char *yes, const char *no);
 */
 import "C"
@@ -71,23 +73,37 @@ func (bar *native_menu) handle_event(received event.Event) {
 			with_c_string(without_mnemonic(contents.title), func(title *C.char) {
 				C.trkpteditor_menu_add(title)
 			})
-			for _, item := range contents.items {
-				if item.is_separator() {
-					C.trkpteditor_menu_add_separator()
-					continue
-				}
-				with_c_string(without_mnemonic(item.label), func(label *C.char) {
-					// An uppercase letter means that Shift is needed.
-					shortcut := strings.ToLower(string(item.shortcut))
-					if item.has_shift {
-						shortcut = strings.ToUpper(shortcut)
-					}
-					with_c_string(shortcut, func(shortcut *C.char) {
-						C.trkpteditor_menu_add_item(label, shortcut, C.int(item.action))
-					})
-				})
-			}
+			add_mac_items(contents.items)
 		}
+	})
+}
+
+// add_mac_items adds to whichever menu was begun last.
+func add_mac_items(items []menu_item) {
+	for _, item := range items {
+		if item.is_separator() {
+			C.trkpteditor_menu_add_separator()
+			continue
+		}
+		with_c_string(without_mnemonic(item.label), func(label *C.char) {
+			// An uppercase letter means that Shift is needed.
+			shortcut := strings.ToLower(string(item.shortcut))
+			if item.has_shift {
+				shortcut = strings.ToUpper(shortcut)
+			}
+			with_c_string(shortcut, func(shortcut *C.char) {
+				C.trkpteditor_menu_add_item(label, shortcut, C.int(item.action))
+			})
+		})
+	}
+}
+
+// popup shows a menu at the mouse. It doesn't wait for anything to be chosen.
+func (bar *native_menu) popup(items []menu_item) {
+	bar.window.Run(func() {
+		C.trkpteditor_popup_begin()
+		add_mac_items(items)
+		C.trkpteditor_popup_show()
 	})
 }
 

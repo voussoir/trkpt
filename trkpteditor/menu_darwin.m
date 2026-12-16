@@ -5,11 +5,17 @@
 
 @interface TrkpteditorMenuTarget : NSObject
 - (void)choose:(NSMenuItem *)sender;
+- (void)popUp:(NSMenu *)menu;
 @end
 
 @implementation TrkpteditorMenuTarget
 - (void)choose:(NSMenuItem *)sender {
 	trkpteditor_menu_chosen((int)sender.tag);
+}
+
+// This waits until the menu is closed.
+- (void)popUp:(NSMenu *)menu {
+	[menu popUpMenuPositioningItem:nil atLocation:[NSEvent mouseLocation] inView:nil];
 }
 @end
 
@@ -120,4 +126,16 @@ void trkpteditor_ask(CFTypeRef view_ref, const char *message, const char *yes, c
 		}
 		trkpteditor_answered(answer);
 	}];
+}
+
+void trkpteditor_popup_begin(void) {
+	current_menu = [[NSMenu alloc] initWithTitle:@""];
+	current_menu.autoenablesItems = NO;
+}
+
+void trkpteditor_popup_show(void) {
+	// The program is waiting for this function, so the menu has to be shown later.
+	// Gio draws from the main dispatch queue, which would be blocked if the menu
+	// was shown from there too.
+	[target performSelectorOnMainThread:@selector(popUp:) withObject:current_menu waitUntilDone:NO];
 }

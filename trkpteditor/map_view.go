@@ -79,6 +79,22 @@ type map_view struct {
 	// on_stroke_end is called when the button is released, or with false if the
 	// stroke should be abandoned.
 	on_stroke_end func(is_finished bool)
+	// begin_drag is asked when the map is pressed with the hand tool. If it returns
+	// true, continue_drag and end_drag follow, and the map doesn't move.
+	begin_drag        func(x float64, y float64) bool
+	continue_drag     func(x float64, y float64)
+	end_drag          func(is_finished bool)
+	is_object_dragged bool
+	// Where the lines will be when a dragged point is dropped.
+	preview []trkpt
+	// The outline that is being drawn with the lasso.
+	outline   []world_point
+	is_adding bool
+	on_lasso  func(outline []world_point, is_adding bool)
+	// Points that were chosen with the lasso.
+	chosen *dot_layer
+	// on_right_click is called when the right button is clicked without dragging.
+	on_right_click func(x float64, y float64)
 	// layout_controls draws over the map.
 	layout_controls layout.Widget
 
@@ -100,7 +116,8 @@ type map_view struct {
 	drag_position f32.Point
 	drag_distance float64
 	// Whether this could still turn out to be a click.
-	is_click bool
+	is_click       bool
+	is_right_click bool
 
 	last_press_time     time.Duration
 	last_press_position f32.Point
@@ -109,16 +126,22 @@ type map_view struct {
 
 func new_map_view(tiles *tile_store, shaper *text.Shaper) *map_view {
 	return &map_view{
-		camera:        map_camera{center: world_from_lat_lon(20, 0), zoom: 3, density: 1},
-		tiles:         tiles,
-		tracks:        new_track_layer(),
-		shaper:        shaper,
-		brush_radius:  default_brush_radius,
-		erased:        new_dot_layer(true),
-		touched:       new_dot_layer(true),
-		on_click:      func(float64, float64) {},
-		on_stroke:     func(world_point, world_point, float64) {},
-		on_stroke_end: func(bool) {},
+		camera:         map_camera{center: world_from_lat_lon(20, 0), zoom: 3, density: 1},
+		tiles:          tiles,
+		tracks:         new_track_layer(),
+		shaper:         shaper,
+		brush_radius:   default_brush_radius,
+		erased:         new_dot_layer(true),
+		touched:        new_dot_layer(true),
+		on_click:       func(float64, float64) {},
+		on_stroke:      func(world_point, world_point, float64) {},
+		on_stroke_end:  func(bool) {},
+		begin_drag:     func(float64, float64) bool { return false },
+		continue_drag:  func(float64, float64) {},
+		end_drag:       func(bool) {},
+		on_lasso:       func([]world_point, bool) {},
+		on_right_click: func(float64, float64) {},
+		chosen:         &dot_layer{is_hollow: true, is_accented: true},
 		layout_controls: func(gtx layout.Context) layout.Dimensions {
 			return layout.Dimensions{}
 		},
@@ -149,12 +172,15 @@ func (view *map_view) layout(gtx layout.Context) layout.Dimensions {
 	view.layout_area(gtx)
 	// This is the same order as trkpt.
 	view.tracks.layout_lines(gtx, &view.camera)
-	if view.tool == tool_restore {
+	if view.tool == tool_restore || view.tool == tool_lasso {
 		view.erased.layout(gtx, &view.camera)
 	}
 	view.layout_homepoints(gtx)
 	view.tracks.layout_markers(gtx, &view.camera)
+	view.chosen.layout(gtx, &view.camera)
+	view.layout_preview(gtx)
 	view.layout_selected_point(gtx)
+	view.layout_lasso(gtx)
 	view.touched.layout(gtx, &view.camera)
 	view.layout_brush(gtx)
 	area.Pop()
@@ -208,7 +234,7 @@ func (view *map_view) handle_pointer(gtx layout.Context) {
 			view.camera.zoom_at(zoom, float64(moved.Position.X), float64(moved.Position.Y))
 
 		case pointer.Press:
-			if view.dragging || view.is_stroking {
+			if view.is_busy() {
 				continue
 			}
 			// Otherwise the space bar would press the last button that was clicked.
@@ -216,6 +242,19 @@ func (view *map_view) handle_pointer(gtx layout.Context) {
 			if moved.Buttons == pointer.ButtonPrimary && view.is_brush_ready() {
 				view.drag_pointer = moved.PointerID
 				view.begin_stroke(moved.Position)
+				continue
+			}
+			if moved.Buttons == pointer.ButtonPrimary && view.is_lasso_ready() {
+				view.drag_pointer = moved.PointerID
+				view.is_adding = moved.Modifiers.Contain(key.ModShift)
+				view.outline = []world_point{view.camera.world_from_screen(float64(moved.Position.X), float64(moved.Position.Y))}
+				continue
+			}
+			if moved.Buttons == pointer.ButtonPrimary && !view.is_space_held &&
+				view.begin_drag(float64(moved.Position.X), float64(moved.Position.Y)) {
+				view.drag_pointer = moved.PointerID
+				view.is_object_dragged = true
+				view.can_double_click = false
 				continue
 			}
 			// The right and middle buttons move the map with any tool.
@@ -227,6 +266,7 @@ func (view *map_view) handle_pointer(gtx layout.Context) {
 			}
 			view.dragging = true
 			view.is_click = moved.Buttons == pointer.ButtonPrimary && view.tool == tool_move
+			view.is_right_click = moved.Buttons == pointer.ButtonSecondary
 			view.drag_pointer = moved.PointerID
 			view.drag_position = moved.Position
 			view.drag_distance = 0
@@ -237,6 +277,14 @@ func (view *map_view) handle_pointer(gtx layout.Context) {
 		case pointer.Drag:
 			if view.is_stroking && moved.PointerID == view.drag_pointer {
 				view.continue_stroke(moved.Position)
+				continue
+			}
+			if view.outline != nil && moved.PointerID == view.drag_pointer {
+				view.outline = append(view.outline, view.camera.world_from_screen(float64(moved.Position.X), float64(moved.Position.Y)))
+				continue
+			}
+			if view.is_object_dragged && moved.PointerID == view.drag_pointer {
+				view.continue_drag(float64(moved.Position.X), float64(moved.Position.Y))
 				continue
 			}
 			if !view.dragging || moved.PointerID != view.drag_pointer {
@@ -252,13 +300,50 @@ func (view *map_view) handle_pointer(gtx layout.Context) {
 				view.end_stroke(moved.Kind == pointer.Release)
 				continue
 			}
-			if view.dragging && view.is_click && moved.Kind == pointer.Release &&
+			if view.outline != nil || view.is_object_dragged {
+				view.stop_dragging(moved.Kind == pointer.Release)
+				continue
+			}
+			if view.dragging && moved.Kind == pointer.Release &&
 				view.drag_distance <= float64(gtx.Dp(click_distance_dp)) {
-				view.on_click(float64(moved.Position.X), float64(moved.Position.Y))
+				if view.is_click {
+					view.on_click(float64(moved.Position.X), float64(moved.Position.Y))
+				} else if view.is_right_click {
+					view.on_right_click(float64(moved.Position.X), float64(moved.Position.Y))
+				}
 			}
 			view.dragging = false
 		}
 	}
+}
+
+// is_busy is whether a mouse button is already being used for something.
+func (view *map_view) is_busy() bool {
+	return view.dragging || view.is_stroking || view.outline != nil || view.is_object_dragged
+}
+
+// stop_dragging ends a lasso or the dragging of an object.
+func (view *map_view) stop_dragging(is_finished bool) {
+	if outline := view.outline; outline != nil {
+		view.outline = nil
+		if is_finished {
+			view.on_lasso(outline, view.is_adding)
+		}
+	}
+	if view.is_object_dragged {
+		view.is_object_dragged = false
+		view.end_drag(is_finished)
+	}
+}
+
+// cancel abandons whatever the mouse is doing. It returns false if it was nothing.
+func (view *map_view) cancel() bool {
+	if !view.is_stroking && view.outline == nil && !view.is_object_dragged {
+		return false
+	}
+	view.end_stroke(false)
+	view.stop_dragging(false)
+	return true
 }
 
 func (view *map_view) handle_double_click(gtx layout.Context, press pointer.Event) {

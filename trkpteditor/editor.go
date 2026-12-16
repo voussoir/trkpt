@@ -51,7 +51,9 @@ type editor struct {
 	run_in_background func(job func() func())
 	set_menu_enabled  func(menu_action, bool)
 	// set_unsaved says whether quitting would lose anything.
-	set_unsaved      func(bool)
+	set_unsaved func(bool)
+	// show_popup shows a menu at the mouse.
+	show_popup       func([]menu_item)
 	set_menu_checked func(menu_action, bool)
 	// Some platforms leave the menu's shortcuts for the program to handle.
 	handle_shortcuts bool
@@ -74,8 +76,14 @@ type editor struct {
 	// The points that would be showing if they weren't erased.
 	erased_tracks *track_layer
 
-	edits    *edit_log
-	stroke   *stroke
+	edits  *edit_log
+	stroke *stroke
+	drag   object_drag
+	// Waiting for a second point, to interpolate or straighten.
+	pairing *pairing
+	// The points chosen with the lasso, by ID.
+	lassoed  map[int64]lassoed_point
+	lasso    lasso_controls
 	controls editing_controls
 	// What the file was like when it was last read or saved.
 	fingerprint file_fingerprint
@@ -120,6 +128,7 @@ func new_editor(view *map_view, source *loader, density *density_index, shaper *
 		set_title:         func(string) {},
 		quit:              func() {},
 		set_unsaved:       func(bool) {},
+		show_popup:        func([]menu_item) {},
 		ask:               func(prompt, func(prompt_answer)) {},
 		run_in_background: func(job func() func()) { job()() },
 		set_menu_enabled:  func(menu_action, bool) {},
@@ -130,7 +139,12 @@ func new_editor(view *map_view, source *loader, density *density_index, shaper *
 	gui.erased_tracks = new_track_layer()
 	view.on_stroke = gui.continue_stroke
 	view.on_stroke_end = gui.end_stroke
-	view.layout_controls = gui.layout_brush_panel
+	view.begin_drag = gui.begin_object_drag
+	view.continue_drag = gui.continue_object_drag
+	view.end_drag = gui.end_object_drag
+	view.on_lasso = gui.end_lasso
+	view.on_right_click = gui.right_click_map
+	view.layout_controls = gui.layout_tool_controls
 	gui.visits.alone = -1
 	gui.add_panels()
 	gui.panels.changed = gui.settings_changed
@@ -272,7 +286,7 @@ func (gui *editor) handle_result(result *load_result) {
 		return
 	}
 
-	gui.view.end_stroke(false)
+	gui.view.cancel()
 	if result.view.area != nil && gui.view.tool != tool_restore && !gui.has_remaining(result.view.tracks) {
 		gui.problem = "There are no points in this area."
 		return
@@ -381,6 +395,7 @@ func (gui *editor) refresh_shown() {
 			gui.view.selected_point = &point
 		}
 	}
+	gui.refresh_lassoed()
 }
 
 // visible_added returns the added points that should be showing, including ones
@@ -432,15 +447,41 @@ func (gui *editor) has_remaining(tracks []device_track) bool {
 	return false
 }
 
+// find_point_at only finds points while they can be seen one by one.
+func (gui *editor) find_point_at(x float64, y float64) (trkpt, bool) {
+	camera := &gui.view.camera
+	if camera.zoom < point_zoom {
+		return trkpt{}, false
+	}
+	return gui.view.tracks.find_point(camera, x, y, point_click_dp*camera.density)
+}
+
+// right_click_map selects whatever is under the mouse, and shows what can be done
+// with it.
+func (gui *editor) right_click_map(x float64, y float64) {
+	if gui.current == nil {
+		return
+	}
+	gui.pairing = nil
+	gui.click_map(x, y)
+	if items := gui.context_menu(); len(items) > 0 {
+		gui.show_popup(items)
+	}
+}
+
 // click_map selects whatever is under the mouse.
 func (gui *editor) click_map(x float64, y float64) {
 	camera := &gui.view.camera
-	gui.deselect()
-	if camera.zoom >= point_zoom {
-		if point, ok := gui.view.tracks.find_point(camera, x, y, point_click_dp*camera.density); ok {
-			gui.view.selected_point = &point
-			return
+	if gui.pairing != nil {
+		if point, ok := gui.find_point_at(x, y); ok {
+			gui.finish_pairing(point)
 		}
+		return
+	}
+	gui.deselect()
+	if point, ok := gui.find_point_at(x, y); ok {
+		gui.view.selected_point = &point
+		return
 	}
 	if home, ok := gui.view.find_homepoint(x, y, home_click_dp*camera.density); ok {
 		gui.select_homepoint(home)
@@ -486,6 +527,8 @@ func (gui *editor) update_menu() {
 	gui.set_unsaved(gui.has_unsaved() || gui.is_saving)
 	gui.set_menu_enabled(menu_undo, len(gui.edits.undo_steps) > 0)
 	gui.set_menu_enabled(menu_redo, len(gui.edits.redo_steps) > 0)
+	gui.set_menu_enabled(menu_delete, gui.has_deletable())
+	gui.set_menu_checked(menu_lasso, gui.view.tool == tool_lasso)
 	gui.set_menu_checked(menu_move, gui.view.tool == tool_move)
 	gui.set_menu_checked(menu_eraser, gui.view.tool == tool_eraser)
 	gui.set_menu_checked(menu_restore, gui.view.tool == tool_restore)
@@ -524,6 +567,22 @@ func (gui *editor) handle_menu(action menu_action) {
 		gui.set_tool(tool_eraser)
 	case menu_restore:
 		gui.set_tool(tool_restore)
+	case menu_lasso:
+		gui.set_tool(tool_lasso)
+	case menu_delete:
+		gui.delete_selected()
+	case menu_interpolate, menu_straighten:
+		gui.begin_pairing(action)
+	case menu_use_start:
+		if point := gui.view.selected_point; point != nil {
+			gui.show_times(time_range{start: point.time, end: max(gui.times.end, point.time+1)}, false)
+		}
+	case menu_use_end:
+		if point := gui.view.selected_point; point != nil {
+			gui.show_times(time_range{start: min(gui.times.start, point.time), end: point.time + 1}, false)
+		}
+	case menu_isolate:
+		gui.isolate_segment()
 	case menu_export:
 		// These tracks are never changed, only replaced, so they can be written
 		// while the map moves on to something else.
@@ -641,6 +700,10 @@ func (gui *editor) layout_status(gtx layout.Context) layout.Dimensions {
 		message = "Saving..."
 	case gui.source.is_loading():
 		message = "Loading..."
+	case gui.pairing != nil && gui.pairing.action == menu_interpolate:
+		message = "Click another point to add one halfway between them. Escape cancels."
+	case gui.pairing != nil:
+		message = "Click another point to straighten the line between them. Escape cancels."
 	case gui.notice != "":
 		message = gui.notice
 	case gui.current == nil:
