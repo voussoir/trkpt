@@ -670,20 +670,11 @@ func (gui *editor) layout_toolbar(gtx layout.Context) layout.Dimensions {
 		layout.Rigid(gui.layout_separator),
 		layout.Rigid(gui.layout_tool_buttons),
 		layout.Rigid(layout.Spacer{Width: ui_wide_gap_dp}.Layout),
-	}
-	if gui.current != nil {
-		children = append(children,
-			layout.Rigid(gui.kit.label_widget(gui.describe_view(), theme.text)),
-			layout.Rigid(layout.Spacer{Width: ui_wide_gap_dp}.Layout),
-		)
-	}
-	children = append(children,
 		layout.Flexed(1, gui.layout_status),
 		layout.Rigid(layout.Spacer{Width: ui_wide_gap_dp}.Layout),
 		layout.Rigid(gui.kit.label_widget("v"+VERSION, theme.text_faded)),
 		layout.Rigid(layout.Spacer{Width: ui_wide_gap_dp}.Layout),
-	)
-
+	}
 	gtx.Constraints = layout.Exact(image.Pt(size.X, size.Y-one_dp(gtx)))
 	layout.Flex{Alignment: layout.Middle}.Layout(gtx, children...)
 	return layout.Dimensions{Size: size}
@@ -696,15 +687,6 @@ func (gui *editor) layout_separator(gtx layout.Context) layout.Dimensions {
 	height := gtx.Dp(toolbar_separator_dp)
 	fill(gtx, image.Rect(gap, 0, gap+width, height), theme.border)
 	return layout.Dimensions{Size: image.Pt(2*gap+width, height)}
-}
-
-// describe_view says what is showing, such as a day or a range of times.
-func (gui *editor) describe_view() string {
-	description := describe_times(gui.times, gui.location)
-	if gui.is_here() {
-		return "Here, " + description
-	}
-	return description
 }
 
 func (gui *editor) layout_status(gtx layout.Context) layout.Dimensions {

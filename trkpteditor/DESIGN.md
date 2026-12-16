@@ -34,7 +34,7 @@ Not included: importing GPX, recording, merging databases, upgrading database sc
 ## Layout
 
 - **Menu bar:** **File** contains Open, Save, Export to GPX and Quit. On a Mac, Quit is in the menu named after the program. **Edit** contains Undo, Redo and the tools. **View** shows or hides each panel and switches between light and dark. It also has Zoom in, Zoom out and Fit track.
-- **Toolbar:** Undo, Redo and Save, then the tools: Select, the rectangle, the lasso, the restore brush and the eraser. After those, it describes what's showing, and has room for messages, such as the number of unsaved changes. The version number is at the right end. The size of the brush is shown over the map.
+- **Toolbar:** Undo, Redo and Save, then the tools: Select, the rectangle, the lasso, the restore brush and the eraser. After those, there's room for messages, such as the number of unsaved changes. The version number is at the right end. The size of the brush is shown over the map.
 - **Center:** the map.
 - **Panels:** Days, Visits, Homepoints, Details and Timeline.
 
@@ -77,7 +77,7 @@ There are two ways to choose points:
 
 ### By time
 
-When a database is opened, today is loaded. If today has no points, the most recent day that has some is loaded instead, and the date shown makes that clear.
+When a database is opened, today is loaded. If today has no points, the most recent day that has some is loaded instead, and the timeline and the Days panel make that clear.
 
 - The previous and next day buttons stay at the top of the Days panel.
 - Click a day to load it, or Shift-click for a span. A range can cross midnight.

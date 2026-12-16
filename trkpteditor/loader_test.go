@@ -230,28 +230,15 @@ func TestOnlyTheNewestLoadIsReported(t *testing.T) {
 	}
 }
 
-func TestDescribeTimes(t *testing.T) {
-	location := must_location(t, "America/Los_Angeles")
-	at := func(date int, hour int, minute int) int64 {
-		return time.Date(2026, 12, date, hour, minute, 0, 0, location).UnixMilli()
+func TestDateFormats(t *testing.T) {
+	if got := (day{2026, time.December, 5}).format(date_format); got != "2026-12-05 Sat" {
+		t.Errorf("a date is %q", got)
 	}
-	for _, example := range []struct {
-		times time_range
-		want  string
-	}{
-		{time_range{at(11, 0, 0), at(12, 0, 0)}, "Fri 11 Dec 2026"},
-		{time_range{at(11, 0, 0), at(14, 0, 0)}, "Fri 11 Dec 2026 to Sun 13 Dec 2026"},
-		{time_range{at(11, 9, 5), at(11, 17, 30)}, "Fri 11 Dec 2026 09:05 to 17:30"},
-		{time_range{at(11, 22, 0), at(12, 3, 0)}, "Fri 11 Dec 2026 22:00 to Sat 12 Dec 2026 03:00"},
-	} {
-		if got := describe_times(example.times, location); got != example.want {
-			t.Errorf("got %q, want %q", got, example.want)
-		}
+	moment := time.Date(2026, 12, 5, 9, 4, 7, 80_000_000, time.UTC)
+	if got := moment.Format(date_time_format); got != "2026-12-05 Sat 09:04" {
+		t.Errorf("a time is %q", got)
 	}
-}
-
-func TestDayListFormat(t *testing.T) {
-	if got := (day{2026, time.December, 15}).format(day_list_format); got != "2026-12-15 Tue" {
-		t.Errorf("got %q", got)
+	if got := moment.Format(exact_time_format); got != "2026-12-05 Sat 09:04:07.080" {
+		t.Errorf("an exact time is %q", got)
 	}
 }

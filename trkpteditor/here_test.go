@@ -2,7 +2,6 @@ package main
 
 import (
 	"reflect"
-	"strings"
 	"testing"
 	"time"
 )
@@ -84,7 +83,7 @@ func TestWhenWasIHere(t *testing.T) {
 	gui := tester.gui
 	expect_shown(t, gui, 3, 2)
 	if want := (time_range{december(1, 9, 0).UnixMilli(), december(5, 12, 3).UnixMilli() + 1}); gui.times != want {
-		t.Errorf("showing %s", gui.describe_view())
+		t.Errorf("showing %s", describe_shown(gui))
 	}
 	if gui.view.searched_area == nil || !gui.panels.is_visible(panel_visits) {
 		t.Error("the area or the list of visits is not showing")
@@ -224,7 +223,7 @@ func TestSelectingAPoint(t *testing.T) {
 	}
 	details := point_details(*point, time.UTC)
 	want := []detail{
-		{"Device", "phone"}, {"Time", "Tue 1 Dec 2026 09:04:00.000"}, {"Unix time", "1796115840000"},
+		{"Device", "phone"}, {"Time", "2026-12-01 Tue 09:04:00.000"}, {"Unix time", "1796115840000"},
 		{"Latitude", "40.0002000"}, {"Longitude", "10.0000000"}, {"Elevation", "120.5 m"},
 		{"Accuracy", "5.0 m"}, {"Satellites", "9"}, {"Provider", "gps"},
 	}
@@ -328,12 +327,5 @@ func TestTrackStats(t *testing.T) {
 	}
 	if !close_to(stats.speed(), 2*1111.95/120, 0.1) {
 		t.Errorf("the speed is %v", stats.speed())
-	}
-}
-
-func TestDescribeHere(t *testing.T) {
-	tester := here_tester(t)
-	if description := tester.gui.describe_view(); !strings.HasPrefix(description, "Here, Tue 1 Dec 2026") {
-		t.Errorf("the description is %q", description)
 	}
 }

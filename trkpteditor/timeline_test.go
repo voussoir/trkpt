@@ -180,8 +180,8 @@ func TestChangingTheTimeZoneKeepsTheDate(t *testing.T) {
 	tester := opened_tester(t)
 	tester.gui.set_location(must_location(t, "Asia/Tokyo"))
 	tester.wait(t)
-	if tester.gui.describe_view() != "Wed 9 Dec 2026" {
-		t.Errorf("showing %s", tester.gui.describe_view())
+	if describe_shown(tester.gui) != "2026-12-09 00:00:00 to 2026-12-10 00:00:00" {
+		t.Errorf("showing %s", describe_shown(tester.gui))
 	}
 	if want := at_hour(8, 15); tester.gui.times.start != want {
 		t.Errorf("the day begins at %d, want %d", tester.gui.times.start, want)
@@ -193,7 +193,7 @@ func TestChangingTheTimeZoneKeepsTheDate(t *testing.T) {
 	tester.gui.set_location(time.UTC)
 	tester.wait(t)
 	if tester.gui.times != times {
-		t.Errorf("showing %s", tester.gui.describe_view())
+		t.Errorf("showing %s", describe_shown(tester.gui))
 	}
 }
 

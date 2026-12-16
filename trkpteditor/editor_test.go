@@ -203,7 +203,7 @@ func TestChangingDays(t *testing.T) {
 	expect := func(date int) {
 		t.Helper()
 		if want := (day{2026, time.December, date}).times(time.UTC); tester.gui.times != want {
-			t.Fatalf("showing %s, want December %d", tester.gui.describe_view(), date)
+			t.Fatalf("showing %s, want December %d", describe_shown(tester.gui), date)
 		}
 	}
 	expect(9)
@@ -360,13 +360,13 @@ func TestDaysPanel(t *testing.T) {
 
 	tester.gui.click_day(want[2], false)
 	tester.wait(t)
-	if tester.gui.describe_view() != "Tue 1 Dec 2026" {
-		t.Errorf("showing %s", tester.gui.describe_view())
+	if describe_shown(tester.gui) != "2026-12-01 00:00:00 to 2026-12-02 00:00:00" {
+		t.Errorf("showing %s", describe_shown(tester.gui))
 	}
 	tester.gui.click_day(want[1], true)
 	tester.wait(t)
-	if tester.gui.describe_view() != "Tue 1 Dec 2026 to Fri 4 Dec 2026" || len(tester.gui.shown) != 2 {
-		t.Errorf("showing %s with %d devices", tester.gui.describe_view(), len(tester.gui.shown))
+	if describe_shown(tester.gui) != "2026-12-01 00:00:00 to 2026-12-05 00:00:00" || len(tester.gui.shown) != 2 {
+		t.Errorf("showing %s with %d devices", describe_shown(tester.gui), len(tester.gui.shown))
 	}
 }
 
@@ -380,7 +380,7 @@ func TestOnlyTheLatestRangeIsLoaded(t *testing.T) {
 	tester.gui.show_day(day{2026, time.December, 4})
 	tester.wait(t)
 	if want := (day{2026, time.December, 4}).times(time.UTC); tester.gui.current.times != want || tester.gui.times != want {
-		t.Errorf("showing %s", tester.gui.describe_view())
+		t.Errorf("showing %s", describe_shown(tester.gui))
 	}
 	if len(tester.gui.shown) != 1 {
 		t.Errorf("%d devices are showing, want 1", len(tester.gui.shown))
@@ -425,16 +425,16 @@ func TestHiddenDevicesAreLeftOutOfTheDays(t *testing.T) {
 	// The 4th is skipped in both directions.
 	gui.show_previous_day()
 	tester.wait(t)
-	if gui.describe_view() != "Tue 1 Dec 2026" {
-		t.Errorf("the previous day is %s", gui.describe_view())
+	if describe_shown(gui) != "2026-12-01 00:00:00 to 2026-12-02 00:00:00" {
+		t.Errorf("the previous day is %s", describe_shown(gui))
 	}
 	if has_previous, has_next := gui.has_neighbors(); has_previous || !has_next {
 		t.Errorf("has previous is %v, and has next is %v", has_previous, has_next)
 	}
 	gui.show_next_day()
 	tester.wait(t)
-	if gui.describe_view() != "Wed 9 Dec 2026" {
-		t.Errorf("the next day is %s", gui.describe_view())
+	if describe_shown(gui) != "2026-12-09 00:00:00 to 2026-12-10 00:00:00" {
+		t.Errorf("the next day is %s", describe_shown(gui))
 	}
 
 	gui.devices[0].is_visible = false
@@ -452,4 +452,16 @@ func TestHiddenDevicesAreLeftOutOfTheDays(t *testing.T) {
 	if got := listed(); !reflect.DeepEqual(got, map[int]int{1: 1, 4: 1, 9: 2}) {
 		t.Errorf("with everything back, the days are %v", got)
 	}
+}
+
+// describe_times is only for reading the results of tests.
+func describe_times(times time_range, location *time.Location) string {
+	format := func(moment int64) string {
+		return time.UnixMilli(moment).In(location).Format(time_field_format)
+	}
+	return format(times.start) + " to " + format(times.end)
+}
+
+func describe_shown(gui *editor) string {
+	return describe_times(gui.times, gui.location)
 }

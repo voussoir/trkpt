@@ -31,7 +31,7 @@ type detail struct {
 func point_details(point trkpt, location *time.Location) []detail {
 	details := []detail{
 		{"Device", point.device_id},
-		{"Time", time.UnixMilli(point.time).In(location).Format("Mon 2 Jan 2006 15:04:05.000")},
+		{"Time", time.UnixMilli(point.time).In(location).Format(exact_time_format)},
 		{"Unix time", strconv.FormatInt(point.time, 10)},
 		// trkpt shows seven places, which is about a centimeter.
 		{"Latitude", fmt.Sprintf("%.7f", point.lat)},

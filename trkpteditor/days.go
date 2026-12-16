@@ -42,34 +42,9 @@ func (value day) format(layout string) string {
 	return time.Date(value.year, value.month, value.date, 0, 0, 0, 0, time.UTC).Format(layout)
 }
 
-func (value day) String() string {
-	return value.format(date_format)
-}
-
+// The numbers come first, so that dates line up in lists.
 const (
-	date_format      = "Mon 2 Jan 2006"
-	date_time_format = "Mon 2 Jan 2006 15:04"
-	// The list of days lines up better with the numbers first.
-	day_list_format = "2006-01-02 Mon"
+	date_format       = "2006-01-02 Mon"
+	date_time_format  = date_format + " 15:04"
+	exact_time_format = date_format + " 15:04:05.000"
 )
-
-// describe_times names whole days by their dates, and other ranges by their
-// first and last times.
-func describe_times(times time_range, location *time.Location) string {
-	start := time.UnixMilli(times.start).In(location)
-	end := time.UnixMilli(times.end).In(location)
-	first := day_from_time(start)
-	// The range doesn't include its end, so midnight belongs to the day before.
-	last := day_from_milliseconds(times.end-1, location)
-
-	if first.times(location).start == times.start && last.times(location).end == times.end {
-		if first == last {
-			return first.String()
-		}
-		return first.String() + " to " + last.String()
-	}
-	if first == last {
-		return start.Format(date_time_format) + " to " + end.Format("15:04")
-	}
-	return start.Format(date_time_format) + " to " + end.Format(date_time_format)
-}
