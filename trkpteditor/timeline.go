@@ -187,7 +187,7 @@ func (gui *editor) handle_timeline(gtx layout.Context) {
 
 // longest_window is a little more than all of the times that have points.
 func (gui *editor) longest_window() int64 {
-	times, ok := gui.density.snapshot().times()
+	times, ok := gui.density.snapshot().times(gui.hidden_devices())
 	if !ok {
 		times = gui.times
 	}

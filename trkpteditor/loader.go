@@ -136,20 +136,31 @@ func (source *loader) open_times(path string, times time_range, should_fit bool)
 	})
 }
 
-// open_previous_day loads the last day with points before the given time.
-func (source *loader) open_previous_day(path string, before int64, location *time.Location) {
+// open_previous_day loads the last day with points before the given time. Days
+// that only have points from hidden devices are skipped.
+func (source *loader) open_previous_day(path string, before int64, hidden map[string]bool, location *time.Location) {
 	source.start(path, func(ctx context.Context, connection *sql.DB, view *loaded_view) error {
-		latest, found, err := select_time_before(ctx, connection, view.device_ids, before, default_max_accuracy)
+		latest, found, err := select_time_before(ctx, connection, without_hidden(view.device_ids, hidden), before, default_max_accuracy)
 		return read_day_of(ctx, connection, view, latest, found, err, location)
 	})
 }
 
 // open_next_day loads the first day with points at or after the given time.
-func (source *loader) open_next_day(path string, from int64, location *time.Location) {
+func (source *loader) open_next_day(path string, from int64, hidden map[string]bool, location *time.Location) {
 	source.start(path, func(ctx context.Context, connection *sql.DB, view *loaded_view) error {
-		earliest, found, err := select_time_from(ctx, connection, view.device_ids, from, default_max_accuracy)
+		earliest, found, err := select_time_from(ctx, connection, without_hidden(view.device_ids, hidden), from, default_max_accuracy)
 		return read_day_of(ctx, connection, view, earliest, found, err, location)
 	})
+}
+
+func without_hidden(device_ids []string, hidden map[string]bool) []string {
+	var visible []string
+	for _, device_id := range device_ids {
+		if !hidden[device_id] {
+			visible = append(visible, device_id)
+		}
+	}
+	return visible
 }
 
 func read_day_of(

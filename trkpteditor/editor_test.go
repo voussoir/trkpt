@@ -330,3 +330,58 @@ func TestOnlyTheLatestRangeIsLoaded(t *testing.T) {
 		t.Errorf("%d devices are showing, want 1", len(tester.gui.shown))
 	}
 }
+
+func TestHiddenDevicesAreLeftOutOfTheDays(t *testing.T) {
+	tester := new_editor_tester(t)
+	gui := tester.gui
+	// The phone has the 1st and 9th, and the tablet has the 4th and 9th.
+	gui.open(two_device_database(t))
+	tester.wait(t)
+	listed := func() map[int]int {
+		tester.frame()
+		totals := make(map[int]int)
+		for _, row := range gui.days.rows {
+			totals[row.day.date] = row.total
+		}
+		return totals
+	}
+	if got := listed(); !reflect.DeepEqual(got, map[int]int{1: 1, 4: 1, 9: 2}) {
+		t.Errorf("the days are %v", got)
+	}
+
+	gui.devices[1].is_visible = false
+	gui.refresh_shown()
+	if got := listed(); !reflect.DeepEqual(got, map[int]int{1: 1, 9: 1}) {
+		t.Errorf("without the tablet, the days are %v", got)
+	}
+	// The 4th is skipped in both directions.
+	gui.show_previous_day()
+	tester.wait(t)
+	if gui.describe_view() != "Tue 1 Dec 2026" {
+		t.Errorf("the previous day is %s", gui.describe_view())
+	}
+	if has_previous, has_next := gui.has_neighbors(); has_previous || !has_next {
+		t.Errorf("has previous is %v, and has next is %v", has_previous, has_next)
+	}
+	gui.show_next_day()
+	tester.wait(t)
+	if gui.describe_view() != "Wed 9 Dec 2026" {
+		t.Errorf("the next day is %s", gui.describe_view())
+	}
+
+	gui.devices[0].is_visible = false
+	gui.refresh_shown()
+	if got := listed(); len(got) != 0 {
+		t.Errorf("with everything hidden, the days are %v", got)
+	}
+	if has_previous, has_next := gui.has_neighbors(); has_previous || has_next {
+		t.Error("there are days to go to with everything hidden")
+	}
+
+	gui.devices[0].is_visible = true
+	gui.devices[1].is_visible = true
+	gui.refresh_shown()
+	if got := listed(); !reflect.DeepEqual(got, map[int]int{1: 1, 4: 1, 9: 2}) {
+		t.Errorf("with everything back, the days are %v", got)
+	}
+}

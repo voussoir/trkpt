@@ -245,10 +245,10 @@ func (index *density_index) snapshot() density_snapshot {
 	}
 }
 
-// times returns the range that contains every point.
-func (snapshot density_snapshot) times() (times time_range, found bool) {
-	for _, counts := range snapshot.counts {
-		if len(counts) == 0 {
+// times returns the range that contains every point, except from hidden devices.
+func (snapshot density_snapshot) times(hidden map[string]bool) (times time_range, found bool) {
+	for device, counts := range snapshot.counts {
+		if len(counts) == 0 || hidden[snapshot.device_ids[device]] {
 			continue
 		}
 		start := counts[0].number * density_bucket
@@ -272,10 +272,23 @@ type day_summary struct {
 	counts []int
 }
 
-// days lists every day with points, latest first.
-func (snapshot density_snapshot) days(location *time.Location) []day_summary {
+// counts_of returns nothing for a device that hasn't been counted yet.
+func (snapshot density_snapshot) counts_of(device_id string) []density_count {
+	for device, candidate := range snapshot.device_ids {
+		if candidate == device_id {
+			return snapshot.counts[device]
+		}
+	}
+	return nil
+}
+
+// days lists every day with points, latest first. Hidden devices don't count.
+func (snapshot density_snapshot) days(location *time.Location, hidden map[string]bool) []day_summary {
 	found := make(map[day]*day_summary)
 	for device, counts := range snapshot.counts {
+		if hidden[snapshot.device_ids[device]] {
+			continue
+		}
 		// Working out the date of every bucket would be slow. Most are on the
 		// same day as the one before.
 		var current *day_summary

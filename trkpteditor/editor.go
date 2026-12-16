@@ -222,7 +222,7 @@ func (gui *editor) show_previous_day() {
 	}
 	gui.problem = ""
 	gui.wanted = nil
-	gui.source.open_previous_day(gui.current.path, gui.times.start, gui.location)
+	gui.source.open_previous_day(gui.current.path, gui.times.start, gui.hidden_devices(), gui.location)
 }
 
 func (gui *editor) show_next_day() {
@@ -231,7 +231,18 @@ func (gui *editor) show_next_day() {
 	}
 	gui.problem = ""
 	gui.wanted = nil
-	gui.source.open_next_day(gui.current.path, gui.times.end, gui.location)
+	gui.source.open_next_day(gui.current.path, gui.times.end, gui.hidden_devices(), gui.location)
+}
+
+// has_neighbors is whether there are other days to go to in each direction.
+func (gui *editor) has_neighbors() (has_previous bool, has_next bool) {
+	snapshot := gui.density.snapshot()
+	if snapshot.loading {
+		// This doesn't know about hidden devices, but it's available right away.
+		return gui.current.has_previous, gui.current.has_next
+	}
+	times, found := snapshot.times(gui.hidden_devices())
+	return found && times.start < gui.times.start, found && times.end > gui.times.end
 }
 
 func (gui *editor) handle_loading() {
@@ -606,11 +617,12 @@ func (gui *editor) layout_toolbar(gtx layout.Context) layout.Dimensions {
 		add(layout.Spacer{Width: width}.Layout)
 	}
 	if gui.current != nil {
+		has_previous, has_next := gui.has_neighbors()
 		add(func(gtx layout.Context) layout.Dimensions {
-			return gui.kit.button(gtx, &gui.previous_button, button_look{icon: "previous", is_disabled: !gui.current.has_previous})
+			return gui.kit.button(gtx, &gui.previous_button, button_look{icon: "previous", is_disabled: !has_previous})
 		})
 		add(func(gtx layout.Context) layout.Dimensions {
-			return gui.kit.button(gtx, &gui.next_button, button_look{icon: "next", is_disabled: !gui.current.has_next})
+			return gui.kit.button(gtx, &gui.next_button, button_look{icon: "next", is_disabled: !has_next})
 		})
 		add_gap(ui_gap_dp)
 		add(func(gtx layout.Context) layout.Dimensions {

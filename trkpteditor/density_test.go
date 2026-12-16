@@ -39,7 +39,7 @@ func TestDaysFollowTheTimeZone(t *testing.T) {
 			{day{2026, time.June, 10}, 1, []int{1, 0}},
 		}},
 	} {
-		if got := snapshot.days(must_location(t, example.zone)); !reflect.DeepEqual(got, example.want) {
+		if got := snapshot.days(must_location(t, example.zone), nil); !reflect.DeepEqual(got, example.want) {
 			t.Errorf("%s: got %+v, want %+v", example.zone, got, example.want)
 		}
 	}
@@ -57,11 +57,11 @@ func TestCountingSkipsHiddenPointsAndLongGaps(t *testing.T) {
 	if len(snapshot.counts[0]) != 3 {
 		t.Errorf("there are %d buckets, want 3", len(snapshot.counts[0]))
 	}
-	days := snapshot.days(time.UTC)
+	days := snapshot.days(time.UTC, nil)
 	if len(days) != 2 || days[0].total != 2 || days[1].day.year != 2001 {
 		t.Errorf("the days are %+v", days)
 	}
-	times, ok := snapshot.times()
+	times, ok := snapshot.times(nil)
 	if !ok || times.end-times.start < 24*365*86400*1000 {
 		t.Errorf("the range is %+v", times)
 	}

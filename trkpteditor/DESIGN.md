@@ -58,7 +58,7 @@ Panels can't leave the main window. Gio supports several windows but can't set t
 
 Devices work like layers in a drawing program. Each row has the device's color and name, an eye to show or hide it, and a lock.
 
-Every device starts visible and unlocked. Locked devices are shown in a faded font. They stay visible on the map, but editing tools don't affect them.
+Every device starts visible and unlocked. Days that only have points from hidden devices are left out of the Days panel and skipped by the previous and next day buttons. Locked devices are shown in a faded font. They stay visible on the map, but editing tools don't affect them.
 
 ### Details panel
 

@@ -15,8 +15,9 @@ type days_panel struct {
 	rows    []day_summary
 	buttons []widget.Clickable
 	// What the rows were made from, to notice when they need to be made again.
-	version  int
-	location *time.Location
+	version    int
+	location   *time.Location
+	visibility string
 	// Where a span begins, when Shift is held.
 	anchor     day
 	has_anchor bool
@@ -25,12 +26,14 @@ type days_panel struct {
 func (gui *editor) update_days() {
 	snapshot := gui.density.snapshot()
 	panel := &gui.days
-	if panel.version == snapshot.version && panel.location == gui.location {
+	visibility := gui.device_visibility()
+	if panel.version == snapshot.version && panel.location == gui.location && panel.visibility == visibility {
 		return
 	}
+	panel.visibility = visibility
 	panel.version = snapshot.version
 	panel.location = gui.location
-	panel.rows = snapshot.days(gui.location)
+	panel.rows = snapshot.days(gui.location, gui.hidden_devices())
 	if len(panel.buttons) < len(panel.rows) {
 		panel.buttons = make([]widget.Clickable, len(panel.rows))
 	}
@@ -53,6 +56,8 @@ func (gui *editor) layout_days_panel(gtx layout.Context) layout.Dimensions {
 		message := ""
 		if gui.density.snapshot().loading {
 			message = "Finding days with points..."
+		} else if len(gui.devices) > 0 && len(gui.visible_devices()) == 0 {
+			message = "Every device is hidden."
 		}
 		return layout.UniformInset(ui_padding_dp).Layout(gtx, gui.kit.label_widget(message, theme.text_faded))
 	}
@@ -87,7 +92,7 @@ func (gui *editor) layout_day_row(gtx layout.Context, button *widget.Clickable, 
 			layout.Flexed(1, gui.kit.label_widget(summary.day.format(day_list_format), theme.text)),
 		}
 		for device, count := range summary.counts {
-			if count == 0 || len(summary.counts) == 1 {
+			if count == 0 || len(gui.visible_devices()) == 1 {
 				continue
 			}
 			children = append(children,

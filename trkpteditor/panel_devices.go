@@ -9,6 +9,39 @@ import (
 
 const device_row_dp = 30
 
+// visible_devices returns positions in gui.devices.
+func (gui *editor) visible_devices() []int {
+	var visible []int
+	for index, device := range gui.devices {
+		if device.is_visible {
+			visible = append(visible, index)
+		}
+	}
+	return visible
+}
+
+func (gui *editor) hidden_devices() map[string]bool {
+	hidden := make(map[string]bool)
+	for _, device := range gui.devices {
+		if !device.is_visible {
+			hidden[device.device_id] = true
+		}
+	}
+	return hidden
+}
+
+// device_visibility is different whenever different devices are visible.
+func (gui *editor) device_visibility() string {
+	visibility := make([]byte, len(gui.devices))
+	for index, device := range gui.devices {
+		visibility[index] = '0'
+		if device.is_visible {
+			visibility[index] = '1'
+		}
+	}
+	return string(visibility)
+}
+
 func (gui *editor) layout_devices_panel(gtx layout.Context) layout.Dimensions {
 	for _, device := range gui.devices {
 		for device.visible_button.Clicked(gtx) {
