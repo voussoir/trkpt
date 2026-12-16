@@ -16,17 +16,15 @@ type homepoints_panel struct {
 }
 
 func (gui *editor) select_homepoint(home homepoint) {
+	gui.deselect()
 	gui.view.selected_home = home.id
 	gui.view.has_home = true
-	gui.view.selected_point = nil
 }
 
-func (gui *editor) deselect() {
+func (gui *editor) deselect_homepoint() {
 	gui.submit_home_form()
 	gui.home_form.is_set = false
-	gui.pairing = nil
 	gui.view.has_home = false
-	gui.view.selected_point = nil
 }
 
 func (gui *editor) selected_homepoint() (homepoint, bool) {

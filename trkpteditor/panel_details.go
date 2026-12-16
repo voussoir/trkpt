@@ -19,7 +19,7 @@ const (
 type details_panel struct {
 	list          scroll_list
 	values        []widget.Selectable
-	point_buttons [6]widget.Clickable
+	point_buttons map[menu_action]*widget.Clickable
 	home_button   widget.Clickable
 }
 
@@ -69,29 +69,26 @@ func track_details(track device_track, stats track_stats) []detail {
 	}
 }
 
-// point_actions are the buttons for the selected point.
-var point_actions = []struct {
-	action menu_action
-	icon   string
-	label  string
-}{
-	{menu_delete, "delete", "Delete point"},
-	{menu_interpolate, "interpolate", "Interpolate"},
-	{menu_straighten, "straighten", "Straighten"},
-	{menu_use_start, "start_here", "Use as start"},
-	{menu_use_end, "end_here", "Use as end"},
-	{menu_isolate, "isolate_segment", "Isolate segment"},
-}
-
 func (gui *editor) handle_details(gtx layout.Context) {
-	for index, current := range point_actions {
-		for gui.details.point_buttons[index].Clicked(gtx) {
-			gui.handle_menu(current.action)
+	for action, button := range gui.details.point_buttons {
+		for button.Clicked(gtx) {
+			gui.handle_menu(action)
 		}
 	}
 	for gui.details.home_button.Clicked(gtx) {
 		gui.delete_selected()
 	}
+}
+
+// point_button returns the same button each time, so that it can notice clicks.
+func (panel *details_panel) point_button(action menu_action) *widget.Clickable {
+	if panel.point_buttons == nil {
+		panel.point_buttons = make(map[menu_action]*widget.Clickable)
+	}
+	if panel.point_buttons[action] == nil {
+		panel.point_buttons[action] = new(widget.Clickable)
+	}
+	return panel.point_buttons[action]
 }
 
 func (gui *editor) layout_details_panel(gtx layout.Context) layout.Dimensions {
@@ -126,11 +123,18 @@ func (gui *editor) layout_details_panel(gtx layout.Context) layout.Dimensions {
 
 	home, has_home := gui.selected_homepoint()
 	switch {
-	case gui.view.selected_point != nil:
-		add_details(point_details(*gui.view.selected_point, gui.location))
-		add_gap()
-		for index, current := range point_actions {
-			add_button(&panel.point_buttons[index], button_look{
+	case len(gui.selection.points) > 0:
+		if point, ok := gui.selection.only_point(); ok {
+			add_details(point_details(point, gui.location))
+			add_gap()
+		} else {
+			for index := range gui.selection.devices {
+				add_details(selection_details(&gui.selection.devices[index], gui.location))
+				add_gap()
+			}
+		}
+		for _, current := range gui.selection_actions() {
+			add_button(panel.point_button(current.action), button_look{
 				icon: current.icon, label: current.label,
 				is_selected: gui.pairing != nil && gui.pairing.action == current.action,
 			})

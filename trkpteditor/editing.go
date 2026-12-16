@@ -57,13 +57,6 @@ func (gui *editor) set_tool(tool map_tool) {
 	gui.view.cancel()
 	gui.pairing = nil
 	gui.view.tool = tool
-	if tool != tool_select {
-		gui.deselect()
-	}
-	if !tool.chooses_points() {
-		gui.lassoed = nil
-		gui.refresh_lassoed()
-	}
 	// The visits that are completely erased are only listed for restoring.
 	gui.update_visit_rows()
 }
@@ -247,6 +240,12 @@ func (gui *editor) finish_save(result save_result, total int, afterwards func())
 		gui.density.start(gui.current.path)
 	}
 	gui.edits.mark_saved(result.written, result.new_points)
+	for _, point := range result.new_points {
+		if is_erased, ok := gui.selection.points[point.old_id]; ok {
+			delete(gui.selection.points, point.old_id)
+			gui.selection.points[point.id] = is_erased
+		}
+	}
 	gui.edits.forget(result.conflicts)
 	gui.fingerprint = result.fingerprint
 	if result.conflicts.count() > 0 {
@@ -486,8 +485,6 @@ func (gui *editor) layout_tool_controls(gtx layout.Context) layout.Dimensions {
 	switch gui.view.tool {
 	case tool_eraser, tool_restore:
 		return gui.layout_brush_panel(gtx)
-	case tool_lasso, tool_rectangle:
-		return gui.layout_lasso_panel(gtx)
 	}
 	return layout.Dimensions{}
 }

@@ -34,6 +34,9 @@ type loaded_view struct {
 
 	// The area is only set for "When was I here".
 	area *area
+	// The track can leave the area and come back. This has the time of one point
+	// from each time that each device did, in order.
+	absences map[string][]int64
 
 	// Whether there are visible points before and after the range.
 	has_previous bool
@@ -206,15 +209,23 @@ func (source *loader) open_area(path string, bounds area) {
 		view.tracks = split_by_device(points, view.device_ids)
 		// This includes erased points, so that they can be restored.
 		view.times = times_of_tracks(view.tracks)
+		view.absences = make(map[string][]int64)
+		for _, track := range view.tracks {
+			absences, err := select_absences(ctx, connection, track, default_max_accuracy)
+			if err != nil {
+				return err
+			}
+			view.absences[track.device_id] = absences
+		}
 		return nil
 	})
 }
 
-// open_trip loads the whole trip that a visit belongs to.
-func (source *loader) open_trip(path string, device_id string, start_time int64, end_time int64) {
+// open_trip loads the whole trip that some of a device's points belong to.
+func (source *loader) open_trip(path string, device_id string, start_time int64, end_time int64, edits time_edits) {
 	source.start(path, func(ctx context.Context, connection *sql.DB, view *loaded_view) error {
 		first, last, err := select_trip_bounds(
-			ctx, connection, device_id, start_time, end_time, default_max_accuracy,
+			ctx, connection, device_id, start_time, end_time, default_max_accuracy, edits,
 		)
 		if err != nil {
 			return err

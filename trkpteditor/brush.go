@@ -122,7 +122,7 @@ type dot struct {
 }
 
 // A dot_layer draws points as separate circles, without lines between them. They
-// are hollow, or look like the selected point.
+// are hollow, or look selected.
 type dot_layer struct {
 	dots        []dot
 	is_selected bool
@@ -225,9 +225,8 @@ func (layer *dot_layer) find_places(camera *map_camera) map[int][]f32.Point {
 	return places
 }
 
-// draw_selected matches layout_selected_point. Each ring is drawn for every point
-// before the next ring, so that points close together share one outline instead
-// of covering each other.
+// draw_selected draws each ring for every point before the next ring, so that points
+// close together share one outline instead of covering each other.
 func (layer *dot_layer) draw_selected(places map[int][]f32.Point, density float64) {
 	radius := math.Round(selected_point_dp * density)
 	ring := math.Round(selected_outline_dp * density)

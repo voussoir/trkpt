@@ -17,10 +17,11 @@ func (tester *editor_tester) select_point(t *testing.T, lat float64, lon float64
 	t.Helper()
 	position := tester.on_map(lat, lon)
 	tester.click(position.X, position.Y)
-	if tester.gui.view.selected_point == nil {
+	point, ok := tester.gui.selection.only_point()
+	if !ok {
 		t.Fatalf("there is no point at %v, %v", lat, lon)
 	}
-	return *tester.gui.view.selected_point
+	return point
 }
 
 type full_row struct {
@@ -91,8 +92,8 @@ func TestDraggingAPoint(t *testing.T) {
 	if gui.view.camera.center != center {
 		t.Error("the map moved along with the point")
 	}
-	point := gui.view.selected_point
-	if point == nil {
+	point, ok := gui.selection.only_point()
+	if !ok {
 		t.Fatal("the point is not selected any more")
 	}
 	x, y := gui.view.camera.screen_from_lat_lon(point.lat, point.lon)
@@ -101,7 +102,7 @@ func TestDraggingAPoint(t *testing.T) {
 		t.Errorf("the point moved by %v, %v, want 40, 20", x-want_x, y-want_y)
 	}
 
-	moved := *point
+	moved := point
 	gui.save(false, func() {})
 	row, _ := read_row(t, path, "phone", december(1, 9, 4))
 	if row.lat != moved.lat || row.lon != moved.lon || row.ele.Float64 != 120.5 || row.deleted != 0 {
@@ -123,13 +124,13 @@ func TestDraggingCanBeCancelledAndRespectsLocks(t *testing.T) {
 	from := tester.on_map(40.0002, 10)
 	tester.hold(pointer.Press, from)
 	tester.hold(pointer.Move, from.Add(f32.Pt(50, 0)))
-	if len(gui.view.preview) != 2 {
-		t.Errorf("the preview has %d points, want 2", len(gui.view.preview))
+	if len(gui.view.preview) != 1 || len(gui.view.preview[0]) != 2 {
+		t.Errorf("the preview is %v, want one line", gui.view.preview)
 	}
 	tester.press_key(key.NameEscape)
 	tester.hold(pointer.Release, from.Add(f32.Pt(50, 0)))
-	if gui.has_unsaved() || gui.view.selected_point == nil || gui.view.selected_point.lon != 10 {
-		t.Errorf("after cancelling, the point is %+v", gui.view.selected_point)
+	if point, ok := gui.selection.only_point(); gui.has_unsaved() || !ok || point.lon != 10 || len(gui.view.preview) != 0 {
+		t.Errorf("after cancelling, the point is %+v", point)
 	}
 
 	gui.devices[0].is_locked = true
@@ -146,7 +147,7 @@ func TestDeletingASelectedPoint(t *testing.T) {
 	tester.select_point(t, 40.0002, 10)
 	tester.press_key(key.NameDeleteForward)
 	expect_shown(t, gui, 2, 2)
-	if gui.view.selected_point != nil {
+	if len(gui.selection.points) != 0 {
 		t.Error("the deleted point is still selected")
 	}
 	gui.undo()
@@ -165,8 +166,8 @@ func TestInterpolating(t *testing.T) {
 	second := tester.on_map(40.0001, 10)
 	tester.click(second.X, second.Y)
 	expect_shown(t, gui, 4, 2)
-	added := gui.view.selected_point
-	if added == nil || added.time != december(1, 9, 2).UnixMilli() || !close_to(added.lat, 40.00015, 1e-9) || added.id >= 0 {
+	added, ok := gui.selection.only_point()
+	if !ok || added.time != december(1, 9, 2).UnixMilli() || !close_to(added.lat, 40.00015, 1e-9) || added.id >= 0 {
 		t.Fatalf("the new point is %+v", added)
 	}
 	if count := gui.visits.visits[2].count; count != 3 {
@@ -189,8 +190,8 @@ func TestInterpolating(t *testing.T) {
 	expect_rtree(t, path)
 
 	// It can still be edited and undone now that it has a real ID.
-	if id := gui.view.selected_point.id; id <= 0 {
-		t.Errorf("the saved point still has the ID %d", id)
+	if point, ok := gui.selection.only_point(); !ok || point.id <= 0 {
+		t.Errorf("the saved point still has the ID %d", point.id)
 	}
 	gui.undo()
 	expect_shown(t, gui, 3, 2)
@@ -272,7 +273,7 @@ func TestPairingNeedsTheSameDevice(t *testing.T) {
 		t.Errorf("the problem is %q", gui.problem)
 	}
 	tester.press_key(key.NameEscape)
-	if gui.pairing != nil || gui.view.selected_point == nil {
+	if gui.pairing != nil || len(gui.selection.points) != 1 {
 		t.Error("Escape did not stop waiting, or lost the selection")
 	}
 	gui.handle_menu(menu_straighten)
@@ -334,13 +335,13 @@ func TestLasso(t *testing.T) {
 	}
 	outline := around(40.0002, 10, 5)
 	tester.drag(outline[0], outline[1:]...)
-	if gui.count_lassoed(false) != 1 {
-		t.Errorf("%d points are chosen, want 1", gui.count_lassoed(false))
+	if gui.selection.count(false) != 1 {
+		t.Errorf("%d points are selected, want 1", gui.selection.count(false))
 	}
 	outline = around(40.0001, 10, 60)
 	tester.drag(outline[0], outline[1:]...)
-	if gui.count_lassoed(false) != 5 || len(gui.view.chosen.dots) != 5 {
-		t.Errorf("%d points are chosen, want 5", gui.count_lassoed(false))
+	if gui.selection.count(false) != 5 || len(gui.view.chosen.dots) != 5 {
+		t.Errorf("%d points are selected, want 5", gui.selection.count(false))
 	}
 
 	gui.devices[1].is_locked = true
@@ -349,30 +350,33 @@ func TestLasso(t *testing.T) {
 	if len(gui.edits.undo_steps) != 1 {
 		t.Errorf("there are %d steps, want 1", len(gui.edits.undo_steps))
 	}
-	if len(gui.lassoed) != 0 || len(gui.view.chosen.dots) != 0 {
-		t.Error("the points are still chosen after deleting them")
+	if len(gui.selection.points) != 0 || len(gui.view.chosen.dots) != 0 {
+		t.Error("the points are still selected after deleting them")
 	}
 
 	// Erased points can be chosen again, to restore them.
 	tester.drag(outline[0], outline[1:]...)
-	if gui.count_lassoed(true) != 3 || gui.count_lassoed(false) != 2 {
-		t.Errorf("%d erased and %d other points are chosen", gui.count_lassoed(true), gui.count_lassoed(false))
+	if gui.selection.count(true) != 3 || gui.selection.count(false) != 2 {
+		t.Errorf("%d erased and %d other points are selected", gui.selection.count(true), gui.selection.count(false))
 	}
 	// Everything that can be deleted already is, so nothing changes.
-	gui.change_lassoed(true)
-	if len(gui.lassoed) != 5 || gui.problem == "" {
-		t.Errorf("%d points are chosen, and the problem is %q", len(gui.lassoed), gui.problem)
+	gui.change_selected(true)
+	if len(gui.selection.points) != 5 || gui.problem == "" {
+		t.Errorf("%d points are selected, and the problem is %q", len(gui.selection.points), gui.problem)
 	}
-	gui.change_lassoed(false)
+	gui.change_selected(false)
 	expect_shown(t, gui, 3, 2)
-	if len(gui.lassoed) != 0 || len(gui.view.chosen.dots) != 0 {
-		t.Error("the points are still chosen after restoring them")
+	if len(gui.selection.points) != 0 || len(gui.view.chosen.dots) != 0 {
+		t.Error("the points are still selected after restoring them")
 	}
 
 	tester.drag(outline[0], outline[1:]...)
-	gui.set_tool(tool_select)
-	if len(gui.lassoed) != 0 || len(gui.view.chosen.dots) != 0 {
-		t.Error("the points are still chosen after changing the tool")
+	for _, tool := range []map_tool{tool_select, tool_eraser, tool_restore, tool_rectangle} {
+		gui.set_tool(tool)
+		tester.frame()
+		if len(gui.selection.points) != 5 || len(gui.view.chosen.dots) != 5 {
+			t.Errorf("%d points are selected after changing to tool %d, want 5", len(gui.selection.points), tool)
+		}
 	}
 }
 
@@ -387,17 +391,17 @@ func TestRectangle(t *testing.T) {
 	// Both of these only leave out the points at 40, 10, from opposite corners. The
 	// wandering on the way doesn't matter.
 	tester.drag(corner(-30, 6), corner(-60, 90), corner(40, -40))
-	if gui.count_lassoed(false) != 3 {
-		t.Errorf("%d points are chosen, want 3", gui.count_lassoed(false))
+	if gui.selection.count(false) != 3 {
+		t.Errorf("%d points are selected, want 3", gui.selection.count(false))
 	}
 	tester.drag(corner(40, -40), corner(90, 60), corner(-30, 6))
-	if gui.count_lassoed(false) != 3 {
-		t.Errorf("%d points are chosen from the other corner, want 3", gui.count_lassoed(false))
+	if gui.selection.count(false) != 3 {
+		t.Errorf("%d points are selected from the other corner, want 3", gui.selection.count(false))
 	}
 
 	// The lasso can continue with the same points.
 	gui.set_tool(tool_lasso)
-	if gui.count_lassoed(false) != 3 {
+	if gui.selection.count(false) != 3 {
 		t.Error("changing to the lasso forgot the points")
 	}
 	gui.set_tool(tool_rectangle)
@@ -406,12 +410,12 @@ func TestRectangle(t *testing.T) {
 
 	// Clicking without dragging chooses nothing.
 	tester.drag(corner(-30, 6), corner(40, -40))
-	if len(gui.lassoed) != 3 {
-		t.Errorf("%d erased points are chosen, want 3", len(gui.lassoed))
+	if len(gui.selection.points) != 3 {
+		t.Errorf("%d erased points are selected, want 3", len(gui.selection.points))
 	}
 	tester.drag(corner(-30, 6))
-	if len(gui.lassoed) != 0 {
-		t.Errorf("%d points are chosen after clicking", len(gui.lassoed))
+	if len(gui.selection.points) != 0 {
+		t.Errorf("%d points are selected after clicking", len(gui.selection.points))
 	}
 }
 
@@ -421,12 +425,12 @@ func TestChoosingAcrossTheWholeWorld(t *testing.T) {
 	everything := len(gui.shown[0].points) + len(gui.shown[1].points)
 	// The points are more than half of the world away from the first corner.
 	gui.end_lasso([]world_point{{0.995, 0}, {0.995, 1}, {0.005, 1}, {0.005, 0}}, false)
-	if gui.count_lassoed(false) != everything {
-		t.Errorf("%d points are chosen, want %d", gui.count_lassoed(false), everything)
+	if gui.selection.count(false) != everything {
+		t.Errorf("%d points are selected, want %d", gui.selection.count(false), everything)
 	}
 	gui.end_lasso([]world_point{{0.005, 0}, {0.005, 1}, {0.995, 1}, {0.995, 0}}, false)
-	if gui.count_lassoed(false) != everything {
-		t.Errorf("%d points are chosen from the left, want %d", gui.count_lassoed(false), everything)
+	if gui.selection.count(false) != everything {
+		t.Errorf("%d points are selected from the left, want %d", gui.selection.count(false), everything)
 	}
 }
 
@@ -464,7 +468,7 @@ func TestContextMenus(t *testing.T) {
 	}
 
 	right_click(tester.on_map(40.0002, 10))
-	if len(shown) != 7 || shown[0] != menu_delete || gui.view.selected_point == nil {
+	if len(shown) != 7 || shown[0] != menu_delete || len(gui.selection.points) != 1 {
 		t.Errorf("a point's menu has %v", shown)
 	}
 	right_click(tester.on_map(40.001, 10.001))

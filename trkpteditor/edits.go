@@ -1,6 +1,7 @@
 package main
 
 import (
+	"slices"
 	"sort"
 )
 
@@ -103,6 +104,8 @@ type edit_log struct {
 	added map[int64]bool
 	// The last ID that was given to a new point.
 	last_id int64
+	// This goes up with every change.
+	version int
 }
 
 func new_edit_log() *edit_log {
@@ -134,6 +137,23 @@ func (log *edit_log) is_deleted(point *trkpt) bool {
 
 func (log *edit_log) unsaved_count() int {
 	return len(log.unsaved_points) + len(log.unsaved_homes)
+}
+
+// time_edits returns the unsaved changes to which times a device has points at.
+func (log *edit_log) time_edits(device_id string) time_edits {
+	edits := time_edits{erased: make(map[int64]bool)}
+	for id := range log.unsaved_points {
+		point := log.points[id]
+		switch {
+		case point.device_id != device_id:
+		case point.deleted != 0:
+			edits.erased[point.time] = true
+		default:
+			edits.existing = append(edits.existing, point.time)
+		}
+	}
+	slices.Sort(edits.existing)
+	return edits
 }
 
 // new_point prepares a point to be added. The step that adds it must still be
@@ -172,6 +192,7 @@ func (log *edit_log) check_home(id int64) {
 }
 
 func (log *edit_log) apply(step edit_step) {
+	log.version++
 	for _, edit := range step.points {
 		id := edit.after.id
 		if _, ok := log.points[id]; !ok && id > 0 {

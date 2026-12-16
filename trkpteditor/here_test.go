@@ -217,11 +217,11 @@ func TestSelectingAPoint(t *testing.T) {
 	x, y := gui.view.camera.screen_from_lat_lon(40.0002, 10)
 	map_left := float32(gui.panels.dock_size(&gui.panels.left))
 	tester.click(map_left+float32(x), toolbar_height_dp+float32(y))
-	point := gui.view.selected_point
-	if point == nil || point.time != december(1, 9, 4).UnixMilli() {
+	point, ok := gui.selection.only_point()
+	if !ok || point.time != december(1, 9, 4).UnixMilli() {
 		t.Fatalf("selected %+v", point)
 	}
-	details := point_details(*point, time.UTC)
+	details := point_details(point, time.UTC)
 	want := []detail{
 		{"Device", "phone"}, {"Time", "2026-12-01 Tue 09:04:00.000"}, {"Unix time", "1796115840000"},
 		{"Latitude", "40.0002000"}, {"Longitude", "10.0000000"}, {"Elevation", "120.5 m"},
@@ -234,7 +234,7 @@ func TestSelectingAPoint(t *testing.T) {
 	// Hiding the point deselects it.
 	gui.devices[0].is_visible = false
 	gui.refresh_shown()
-	if gui.view.selected_point != nil {
+	if len(gui.selection.points) != 0 {
 		t.Error("a hidden point is still selected")
 	}
 }
@@ -248,7 +248,7 @@ func TestSelectingAHomepoint(t *testing.T) {
 	gui.view.camera.go_to(41, 11)
 	tester.frame()
 	camera := &gui.view.camera
-	gui.click_map(camera.width/2, camera.height/2)
+	gui.click_map(camera.width/2, camera.height/2, false)
 	home, ok := gui.selected_homepoint()
 	if !ok || home.name != "home" {
 		t.Fatalf("selected %+v", home)
@@ -257,7 +257,7 @@ func TestSelectingAHomepoint(t *testing.T) {
 		t.Errorf("the details are %v", details)
 	}
 	gui.view.hide_homepoints = true
-	gui.click_map(camera.width/2, camera.height/2)
+	gui.click_map(camera.width/2, camera.height/2, false)
 	if _, ok := gui.selected_homepoint(); ok {
 		t.Error("selected a hidden homepoint")
 	}
@@ -271,13 +271,13 @@ func TestHomepointsAreSelectedBeforePoints(t *testing.T) {
 	for _, lat := range []float64{40, 40.0001} {
 		x, y := gui.view.camera.screen_from_lat_lon(lat, 10)
 		gui.view.hide_homepoints = false
-		gui.click_map(x, y)
-		if home, ok := gui.selected_homepoint(); !ok || home.name != "Work" || gui.view.selected_point != nil {
-			t.Errorf("clicking %v selected %+v and %+v", lat, home, gui.view.selected_point)
+		gui.click_map(x, y, false)
+		if home, ok := gui.selected_homepoint(); !ok || home.name != "Work" || len(gui.selection.points) != 0 {
+			t.Errorf("clicking %v selected %+v and %v", lat, home, gui.selection.points)
 		}
 		gui.view.hide_homepoints = true
-		gui.click_map(x, y)
-		if _, ok := gui.selected_homepoint(); ok || gui.view.selected_point == nil {
+		gui.click_map(x, y, false)
+		if _, ok := gui.selected_homepoint(); ok || len(gui.selection.points) != 1 {
 			t.Errorf("clicking %v with homepoints hidden didn't select the point", lat)
 		}
 	}
@@ -292,7 +292,7 @@ func TestIsolateSegment(t *testing.T) {
 	if !ok || start != point.time || end != point.time {
 		t.Fatalf("the segment is %d to %d", start, end)
 	}
-	gui.source.open_trip(gui.current.path, point.device_id, start, end)
+	gui.source.open_trip(gui.current.path, point.device_id, start, end, time_edits{})
 	tester.wait(t)
 	expect_shown(t, gui, 4, 0)
 }
@@ -318,7 +318,7 @@ func TestTrackStats(t *testing.T) {
 		{time: 660_000, lat: 0, lon: 5},
 		{time: 720_000, lat: 0, lon: 5.01},
 	}
-	stats := measure_track(points)
+	stats := measure_track(points, nil)
 	if !close_to(stats.distance, 2*1111.95, 1) {
 		t.Errorf("the distance is %v", stats.distance)
 	}

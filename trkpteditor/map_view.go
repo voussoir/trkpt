@@ -57,7 +57,6 @@ type map_view struct {
 	hide_homepoints bool
 	selected_home   int64
 	has_home        bool
-	selected_point  *trkpt
 	searched_area   *area
 
 	tool map_tool
@@ -86,12 +85,15 @@ type map_view struct {
 	end_drag          func(is_finished bool)
 	is_object_dragged bool
 	// Where the lines will be when a dragged point is dropped.
-	preview []trkpt
+	preview [][]trkpt
 	// The outline that is being drawn with the lasso or the rectangle.
-	outline   []world_point
-	is_adding bool
-	on_lasso  func(outline []world_point, is_adding bool)
-	// Points that were chosen with the lasso or the rectangle.
+	outline []world_point
+	// Where that began. Until the mouse moves, it could be a click instead.
+	outline_start    f32.Point
+	is_outline_moved bool
+	is_adding        bool
+	on_lasso         func(outline []world_point, is_adding bool)
+	// The selected points.
 	chosen *dot_layer
 	// is_swiping is whether the latest scrolling came from a touchpad.
 	is_swiping func() bool
@@ -100,8 +102,9 @@ type map_view struct {
 	// layout_controls draws over the map.
 	layout_controls layout.Widget
 
-	// on_click is called when the map is clicked without being dragged.
-	on_click func(x float64, y float64)
+	// on_click is called when the map is clicked without being dragged. With Shift,
+	// is_adding is true.
+	on_click func(x float64, y float64, is_adding bool)
 
 	// Fitting waits for the next frame, when the size of the map is known.
 	fit_requested bool
@@ -135,7 +138,7 @@ func new_map_view(tiles *tile_store, shaper *text.Shaper) *map_view {
 		brush_radius:   default_brush_radius,
 		erased:         &dot_layer{},
 		touched:        &dot_layer{},
-		on_click:       func(float64, float64) {},
+		on_click:       func(float64, float64, bool) {},
 		on_stroke:      func(world_point, world_point, float64) {},
 		on_stroke_end:  func(bool) {},
 		begin_drag:     func(float64, float64) bool { return false },
@@ -182,7 +185,6 @@ func (view *map_view) layout(gtx layout.Context) layout.Dimensions {
 	view.tracks.layout_markers(gtx, &view.camera)
 	view.chosen.layout(gtx, &view.camera)
 	view.layout_preview(gtx)
-	view.layout_selected_point(gtx)
 	view.layout_lasso(gtx)
 	view.touched.layout(gtx, &view.camera)
 	view.layout_brush(gtx)
@@ -251,9 +253,12 @@ func (view *map_view) handle_pointer(gtx layout.Context) {
 				view.drag_pointer = moved.PointerID
 				view.is_adding = moved.Modifiers.Contain(key.ModShift)
 				view.outline = []world_point{view.camera.world_from_screen(float64(moved.Position.X), float64(moved.Position.Y))}
+				view.outline_start = moved.Position
+				view.is_outline_moved = false
 				continue
 			}
-			if moved.Buttons == pointer.ButtonPrimary && !view.is_space_held &&
+			// Clicking with Shift adds to the selection, so that doesn't drag it.
+			if moved.Buttons == pointer.ButtonPrimary && !view.is_space_held && !moved.Modifiers.Contain(key.ModShift) &&
 				view.begin_drag(float64(moved.Position.X), float64(moved.Position.Y)) {
 				view.drag_pointer = moved.PointerID
 				view.is_object_dragged = true
@@ -283,6 +288,10 @@ func (view *map_view) handle_pointer(gtx layout.Context) {
 				continue
 			}
 			if view.outline != nil && moved.PointerID == view.drag_pointer {
+				distance := moved.Position.Sub(view.outline_start)
+				if math.Hypot(float64(distance.X), float64(distance.Y)) > float64(gtx.Dp(click_distance_dp)) {
+					view.is_outline_moved = true
+				}
 				view.extend_outline(view.camera.world_from_screen(float64(moved.Position.X), float64(moved.Position.Y)))
 				continue
 			}
@@ -310,7 +319,7 @@ func (view *map_view) handle_pointer(gtx layout.Context) {
 			if view.dragging && moved.Kind == pointer.Release &&
 				view.drag_distance <= float64(gtx.Dp(click_distance_dp)) {
 				if view.is_click {
-					view.on_click(float64(moved.Position.X), float64(moved.Position.Y))
+					view.on_click(float64(moved.Position.X), float64(moved.Position.Y), moved.Modifiers.Contain(key.ModShift))
 				} else if view.is_right_click {
 					view.on_right_click(float64(moved.Position.X), float64(moved.Position.Y))
 				}
@@ -344,8 +353,10 @@ func (view *map_view) is_busy() bool {
 func (view *map_view) stop_dragging(is_finished bool) {
 	if outline := view.outline; outline != nil {
 		view.outline = nil
-		if is_finished {
+		if is_finished && view.is_outline_moved {
 			view.on_lasso(outline, view.is_adding)
+		} else if is_finished {
+			view.on_click(float64(view.outline_start.X), float64(view.outline_start.Y), view.is_adding)
 		}
 	}
 	if view.is_object_dragged {

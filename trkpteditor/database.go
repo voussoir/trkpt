@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -303,6 +304,72 @@ func select_time_from(
 	return earliest, found, nil
 }
 
+// A time_edits has the unsaved changes to which times a device has points at.
+type time_edits struct {
+	erased map[int64]bool
+	// Times of points that exist now, in order. Some may be in the database.
+	existing []int64
+}
+
+// walk_times calls a function with the time of each of a device's points that isn't
+// erased. It begins after the given time and goes forwards, or before it and goes
+// backwards, until the function returns false.
+func walk_times(
+	ctx context.Context,
+	connection *sql.DB,
+	device_id string,
+	from int64,
+	is_forward bool,
+	max_accuracy float64,
+	edits time_edits,
+	visit func(int64) bool,
+) error {
+	comparison, order := "<", "DESC"
+	if is_forward {
+		comparison, order = ">", "ASC"
+	}
+	is_before := func(a int64, b int64) bool { return (a < b) == is_forward && a != b }
+	var existing []int64
+	for _, moment := range edits.existing {
+		if is_before(from, moment) {
+			existing = append(existing, moment)
+		}
+	}
+	if !is_forward {
+		slices.Reverse(existing)
+	}
+
+	rows, err := connection.QueryContext(ctx, `
+		SELECT time FROM trkpt
+		WHERE device_id = ? AND time `+comparison+` ? AND accuracy <= ? AND deleted = 0
+		ORDER BY time `+order, device_id, from, max_accuracy)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var moment int64
+		if err := rows.Scan(&moment); err != nil {
+			return err
+		}
+		for len(existing) > 0 && is_before(existing[0], moment) {
+			if !visit(existing[0]) {
+				return nil
+			}
+			existing = existing[1:]
+		}
+		if !edits.erased[moment] && !visit(moment) {
+			return nil
+		}
+	}
+	for _, moment := range existing {
+		if !visit(moment) {
+			break
+		}
+	}
+	return rows.Err()
+}
+
 // select_trip_bounds extends a range of one device's points in both directions,
 // until there is a gap longer than stop_over_threshold. This is the same as
 // expand_to_trkseg_bounds in trkpt's Track.kt.
@@ -313,41 +380,84 @@ func select_trip_bounds(
 	start_time int64,
 	end_time int64,
 	max_accuracy float64,
+	edits time_edits,
 ) (int64, int64, error) {
-	follow := func(query string, from int64) (int64, error) {
-		rows, err := connection.QueryContext(ctx, query, device_id, from, max_accuracy)
-		if err != nil {
-			return 0, err
-		}
-		defer rows.Close()
+	follow := func(from int64, is_forward bool) (int64, error) {
 		reached := from
-		for rows.Next() {
-			var time int64
-			if err := rows.Scan(&time); err != nil {
-				return 0, err
+		err := walk_times(ctx, connection, device_id, from, is_forward, max_accuracy, edits, func(moment int64) bool {
+			if max(moment-reached, reached-moment) > stop_over_threshold {
+				return false
 			}
-			if max(time-reached, reached-time) > stop_over_threshold {
-				break
-			}
-			reached = time
-		}
-		return reached, rows.Err()
+			reached = moment
+			return true
+		})
+		return reached, err
 	}
-
-	first, err := follow(`
-		SELECT time FROM trkpt
-		WHERE device_id = ? AND time < ? AND accuracy <= ? AND deleted = 0
-		ORDER BY time DESC
-	`, start_time)
+	first, err := follow(start_time, false)
 	if err != nil {
 		return 0, 0, err
 	}
-	last, err := follow(`
-		SELECT time FROM trkpt
-		WHERE device_id = ? AND time > ? AND accuracy <= ? AND deleted = 0
-		ORDER BY time ASC
-	`, end_time)
+	last, err := follow(end_time, true)
 	return first, last, err
+}
+
+// is_same_segment is whether one of a device's points can be reached from an earlier
+// one without a gap longer than stop_over_threshold.
+func is_same_segment(path string, device_id string, first int64, last int64, edits time_edits) (bool, error) {
+	connection, err := open_database(path, "ro")
+	if err != nil {
+		return false, err
+	}
+	defer connection.Close()
+	reached := first
+	err = walk_times(
+		context.Background(), connection, device_id, first, true, default_max_accuracy, edits,
+		func(moment int64) bool {
+			if moment-reached > stop_over_threshold {
+				return false
+			}
+			reached = moment
+			return reached < last
+		},
+	)
+	return reached >= last, err
+}
+
+// select_absences returns the time of a point that is missing from each part of a
+// track where some are. Only gaps up to stop_over_threshold are looked at.
+func select_absences(ctx context.Context, connection *sql.DB, track device_track, max_accuracy float64) ([]int64, error) {
+	var absences []int64
+	points := track.points
+	for first := 0; first < len(points); {
+		last := first + 1
+		for last < len(points) && points[last].time-points[last-1].time <= stop_over_threshold {
+			last++
+		}
+		if last-first > 1 {
+			next := first + 1
+			err := walk_times(
+				ctx, connection, track.device_id, points[first].time, true, max_accuracy, time_edits{},
+				func(moment int64) bool {
+					if moment >= points[last-1].time {
+						return false
+					}
+					for points[next].time < moment {
+						next++
+					}
+					is_noted := len(absences) > 0 && absences[len(absences)-1] > points[next-1].time
+					if points[next].time != moment && !is_noted {
+						absences = append(absences, moment)
+					}
+					return true
+				},
+			)
+			if err != nil {
+				return nil, err
+			}
+		}
+		first = last
+	}
+	return absences, nil
 }
 
 type homepoint struct {

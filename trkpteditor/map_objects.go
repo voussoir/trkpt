@@ -87,18 +87,6 @@ func (view *map_view) layout_homepoints(gtx layout.Context) {
 	}
 }
 
-func (view *map_view) layout_selected_point(gtx layout.Context) {
-	if view.selected_point == nil {
-		return
-	}
-	x, y := view.camera.screen_from_lat_lon(view.selected_point.lat, view.selected_point.lon)
-	radius := float64(gtx.Dp(selected_point_dp))
-	outline := float64(gtx.Dp(selected_outline_dp))
-	fill_circle(gtx, x, y, radius+2*outline, theme.text)
-	fill_circle(gtx, x, y, radius+outline, theme.background)
-	fill_circle(gtx, x, y, radius, view.tracks.color_of(view.selected_point.device_id))
-}
-
 // layout_area outlines the area of the last "When was I here".
 func (view *map_view) layout_area(gtx layout.Context) {
 	if view.searched_area == nil {

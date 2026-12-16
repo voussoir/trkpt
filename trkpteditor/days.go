@@ -46,5 +46,6 @@ func (value day) format(layout string) string {
 const (
 	date_format       = "2006-01-02 Mon"
 	date_time_format  = date_format + " 15:04"
+	time_format       = date_format + " 15:04:05"
 	exact_time_format = date_format + " 15:04:05.000"
 )

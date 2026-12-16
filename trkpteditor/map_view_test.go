@@ -97,7 +97,7 @@ func TestRightButtonPansWithAnyTool(t *testing.T) {
 		view := tester.view
 		view.tool = tool
 		view.on_stroke = func(world_point, world_point, float64) { t.Errorf("tool %d: the right button used the brush", tool) }
-		view.on_click = func(float64, float64) { t.Errorf("tool %d: the right button selected something", tool) }
+		view.on_click = func(float64, float64, bool) { t.Errorf("tool %d: the right button selected something", tool) }
 		place := view.camera.world_from_screen(400, 300)
 
 		tester.mouse(pointer.Press, pointer.ButtonSecondary, 400, 300)

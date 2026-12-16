@@ -19,6 +19,10 @@ const (
 	// How close the mouse must be to the edge of a homepoint's circle to resize
 	// it.
 	radius_grab_dp = 7
+
+	// Gio would be slow, or could even crash, with a line for each of a very large
+	// number of dragged points.
+	preview_limit = 5000
 )
 
 // A pairing is waiting for a second point to be clicked.
@@ -31,18 +35,23 @@ type dragged_object int
 
 const (
 	dragging_nothing dragged_object = iota
-	dragging_point
+	dragging_points
 	dragging_homepoint
 	dragging_radius
 )
 
-// An object_drag moves the selected point or homepoint.
+// An object_drag moves the selected points or homepoint.
 type object_drag struct {
 	object dragged_object
-	// From the mouse to the middle of the object, in pixels.
+	// Where the mouse was pressed. Nothing moves until it is far enough away that
+	// this can't be a click.
+	start_x   float64
+	start_y   float64
+	has_moved bool
+	// From the mouse to the middle of a homepoint, in pixels.
 	offset_x float64
 	offset_y float64
-	point    trkpt
+	points   []point_edit
 	home     homepoint
 }
 
@@ -68,10 +77,23 @@ func (gui *editor) refuse_locked(device_id string) bool {
 // Only things that are already selected can be dragged, to prevent accidents.
 func (gui *editor) begin_object_drag(x float64, y float64) bool {
 	camera := &gui.view.camera
-	if point := gui.view.selected_point; point != nil && gui.pairing == nil {
-		point_x, point_y := camera.screen_from_lat_lon(point.lat, point.lon)
-		if math.Hypot(point_x-x, point_y-y) <= point_click_dp*camera.density && !gui.is_locked(point.device_id) {
-			gui.drag = object_drag{object: dragging_point, offset_x: point_x - x, offset_y: point_y - y, point: *point}
+	gui.drag = object_drag{start_x: x, start_y: y}
+	// While the map shows a large area, dragging a point could move it a long way
+	// by accident.
+	if camera.zoom >= point_zoom && gui.pairing == nil {
+		_, ok := gui.find_selected_at(x, y, func(point *trkpt) bool {
+			return !gui.edits.is_deleted(point) && !gui.is_locked(point.device_id)
+		})
+		if ok {
+			gui.drag.object = dragging_points
+			for _, device := range gui.selection.devices {
+				if gui.is_locked(device.device_id) {
+					continue
+				}
+				for _, point := range device.points {
+					gui.drag.points = append(gui.drag.points, point_edit{before: point, after: point})
+				}
+			}
 			return true
 		}
 	}
@@ -84,24 +106,28 @@ func (gui *editor) begin_object_drag(x float64, y float64) bool {
 	radius := home.radius / camera.meters_per_pixel(home.lat)
 	switch {
 	case distance <= home_click_dp*camera.density:
-		gui.drag = object_drag{object: dragging_homepoint, offset_x: home_x - x, offset_y: home_y - y, home: home}
+		gui.drag.object = dragging_homepoint
+		gui.drag.offset_x, gui.drag.offset_y = home_x-x, home_y-y
 	case math.Abs(distance-radius) <= radius_grab_dp*camera.density:
-		gui.drag = object_drag{object: dragging_radius, home: home}
+		gui.drag.object = dragging_radius
 	default:
 		return false
 	}
+	gui.drag.home = home
 	return true
 }
 
 func (gui *editor) continue_object_drag(x float64, y float64) {
-	lat, lon := lat_lon_from_world(gui.view.camera.world_from_screen(x+gui.drag.offset_x, y+gui.drag.offset_y))
+	drag, camera := &gui.drag, &gui.view.camera
+	if !drag.has_moved && math.Hypot(x-drag.start_x, y-drag.start_y) <= click_distance_dp*camera.density {
+		return
+	}
+	drag.has_moved = true
+	lat, lon := lat_lon_from_world(camera.world_from_screen(x+drag.offset_x, y+drag.offset_y))
 	lon = wrap_longitude(lon)
-	switch gui.drag.object {
-	case dragging_point:
-		gui.drag.point.lat, gui.drag.point.lon = lat, lon
-		moved := gui.drag.point
-		gui.view.selected_point = &moved
-		gui.view.preview = gui.neighbors(moved)
+	switch drag.object {
+	case dragging_points:
+		gui.move_points((x-drag.start_x)/camera.world_size(), (y-drag.start_y)/camera.world_size())
 	case dragging_homepoint:
 		gui.drag.home.lat, gui.drag.home.lon = lat, lon
 		gui.preview_homepoint(gui.drag.home)
@@ -117,59 +143,122 @@ func (gui *editor) end_object_drag(is_finished bool) {
 	gui.drag = object_drag{}
 	gui.view.preview = nil
 	switch drag.object {
-	case dragging_point:
-		before, ok := gui.find_shown(drag.point.device_id, drag.point.time)
-		if !ok {
+	case dragging_points:
+		if !drag.has_moved {
+			if is_finished {
+				gui.click_map(drag.start_x, drag.start_y, false)
+			}
 			return
 		}
-		gui.view.selected_point = &before
-		if is_finished && (before.lat != drag.point.lat || before.lon != drag.point.lon) {
-			gui.make_edit(edit_step{points: []point_edit{{before: before, after: drag.point}}})
+		if is_finished {
+			if drag.points[0].before != drag.points[0].after {
+				gui.make_edit(edit_step{points: drag.points})
+			}
 		}
+		// Puts them back where they were, if they weren't moved.
+		gui.refresh_selection()
 	case dragging_homepoint, dragging_radius:
 		gui.refresh_homepoints()
-		if is_finished {
+		if is_finished && drag.has_moved {
 			gui.change_homepoint(drag.home)
 		}
 	}
 }
 
-// neighbors returns the positions on either side of a point, and the point itself
-// in the middle, for showing where the lines will be.
-func (gui *editor) neighbors(point trkpt) []trkpt {
-	line := []trkpt{point}
-	for _, track := range gui.shown {
-		if track.device_id != point.device_id {
-			continue
+// move_points shows where the dragged points would be. The distance is in world
+// units, so that their shape stays the same on the map.
+func (gui *editor) move_points(x float64, y float64) {
+	moved := make(map[int64]trkpt, len(gui.drag.points))
+	for index := range gui.drag.points {
+		edit := &gui.drag.points[index]
+		position := world_from_lat_lon(edit.before.lat, edit.before.lon)
+		position.x += x
+		position.y += y
+		edit.after.lat, edit.after.lon = lat_lon_from_world(position)
+		edit.after.lon = wrap_longitude(edit.after.lon)
+		if x == 0 && y == 0 {
+			edit.after = edit.before
 		}
-		for index, other := range track.points {
-			if other.time != point.time {
-				continue
-			}
-			if index > 0 && other.time-track.points[index-1].time <= stop_over_threshold {
-				line = append([]trkpt{track.points[index-1]}, line...)
-			}
-			if index+1 < len(track.points) && track.points[index+1].time-other.time <= stop_over_threshold {
-				line = append(line, track.points[index+1])
+		moved[edit.after.id] = edit.after
+	}
+	var dots []dot
+	for _, device := range gui.selection.devices {
+		for _, points := range [][]trkpt{device.points, device.erased} {
+			for _, point := range points {
+				if after, ok := moved[point.id]; ok {
+					point = after
+				}
+				dots = append(dots, dot{position: world_from_lat_lon(point.lat, point.lon), device_index: device.device_index})
 			}
 		}
 	}
-	return line
+	gui.view.chosen.set(dots)
+	gui.view.preview = preview_lines(gui.shown, moved)
 }
 
-// layout_preview shows where the lines will be while a point is dragged.
+// preview_lines returns the lines that would connect the moved points to each other
+// and to their neighbors.
+func preview_lines(tracks []device_track, moved map[int64]trkpt) [][]trkpt {
+	var lines [][]trkpt
+	for _, track := range tracks {
+		var line []trkpt
+		was_moved := false
+		for index, point := range track.points {
+			after, is_moved := moved[point.id]
+			if is_moved {
+				point = after
+			}
+			is_connected := index > 0 && (is_moved || was_moved) &&
+				point.time-track.points[index-1].time <= stop_over_threshold
+			if is_connected && len(line) == 0 {
+				// Only a moved point can begin a line without its neighbor.
+				line = append(line, track.points[index-1])
+			}
+			if !is_connected && len(line) > 1 {
+				lines = append(lines, line)
+			}
+			if !is_connected {
+				line = nil
+			}
+			if is_connected || is_moved {
+				line = append(line, point)
+			}
+			was_moved = is_moved
+		}
+		if len(line) > 1 {
+			lines = append(lines, line)
+		}
+	}
+	return lines
+}
+
+// layout_preview shows where the lines will be while points are dragged. Lines that
+// are too short to see are skipped, and so are any after the first few thousand.
 func (view *map_view) layout_preview(gtx layout.Context) {
-	if len(view.preview) < 2 {
+	if len(view.preview) == 0 {
 		return
 	}
 	var path clip.Path
 	path.Begin(gtx.Ops)
-	for index, point := range view.preview {
-		x, y := view.camera.screen_from_lat_lon(point.lat, point.lon)
-		if index == 0 {
-			path.MoveTo(f32.Pt(float32(x), float32(y)))
-		} else {
-			path.LineTo(f32.Pt(float32(x), float32(y)))
+	count := 0
+	for _, line := range view.preview {
+		var last f32.Point
+		for index, point := range line {
+			x, y := view.camera.screen_from_lat_lon(point.lat, point.lon)
+			position := f32.Pt(float32(x), float32(y))
+			if index == 0 {
+				path.MoveTo(position)
+				last = position
+				continue
+			}
+			step := position.Sub(last)
+			if max(step.X, -step.X) < 1 && max(step.Y, -step.Y) < 1 && index+1 < len(line) {
+				continue
+			}
+			last = position
+			if count++; count <= preview_limit {
+				path.LineTo(position)
+			}
 		}
 	}
 	shape := clip.Stroke{Path: path.End(), Width: float32(track_line_dp * view.camera.density)}.Op()
@@ -184,20 +273,31 @@ func wrap_longitude(lon float64) float64 {
 	return lon - 360*math.Floor((lon+180)/360)
 }
 
-// begin_pairing waits for another point to be clicked. Choosing the same action
-// again stops waiting.
+// begin_pairing connects the selected points. If there is only one, it waits for
+// another to be clicked. Choosing the same action again stops waiting.
 func (gui *editor) begin_pairing(action menu_action) {
-	point := gui.view.selected_point
-	if point == nil || gui.refuse_locked(point.device_id) {
+	device, ok := gui.selection.only_device()
+	if !ok || gui.refuse_locked(device.device_id) {
+		return
+	}
+	first, last := device.points[0], device.points[len(device.points)-1]
+	if len(device.points) > 1 {
+		if len(device.points) == 2 || (action == menu_straighten && device.runs == 1) {
+			gui.connect_points(action, first, last)
+		}
 		return
 	}
 	if gui.pairing != nil && gui.pairing.action == action {
 		gui.pairing = nil
 		return
 	}
+	if gui.view.tool == tool_eraser || gui.view.tool == tool_restore {
+		// Clicking with these would edit the other point instead.
+		gui.set_tool(tool_select)
+	}
 	gui.problem = ""
 	gui.notice = ""
-	gui.pairing = &pairing{action: action, first: *point}
+	gui.pairing = &pairing{action: action, first: first}
 }
 
 func (gui *editor) finish_pairing(second trkpt) {
@@ -214,7 +314,13 @@ func (gui *editor) finish_pairing(second trkpt) {
 	if first.time > second.time {
 		first, second = second, first
 	}
+	gui.connect_points(action, first, second)
+}
 
+// connect_points interpolates or straightens between two points. The first must be
+// the earlier one.
+func (gui *editor) connect_points(action menu_action, first trkpt, second trkpt) {
+	gui.problem = ""
 	if action == menu_straighten {
 		gui.straighten(first, second)
 		return
@@ -225,7 +331,7 @@ func (gui *editor) finish_pairing(second trkpt) {
 		return
 	}
 	if point, ok := gui.find_shown(added.device_id, added.time); ok {
-		gui.view.selected_point = &point
+		gui.select_points(map[int64]bool{point.id: false}, false)
 	}
 }
 
@@ -332,17 +438,10 @@ func (gui *editor) straighten(first trkpt, second trkpt) {
 	gui.notice = "Straightened " + format_points(len(step.points))
 }
 
-// delete_selected erases the selected point, or everything in the lasso or
-// rectangle, or removes the selected homepoint.
+// delete_selected erases the selected points, or removes the selected homepoint.
 func (gui *editor) delete_selected() {
-	if len(gui.lassoed) > 0 {
-		gui.change_lassoed(true)
-		return
-	}
-	if point := gui.view.selected_point; point != nil {
-		if !gui.refuse_locked(point.device_id) {
-			gui.make_edit(set_deleted([]trkpt{*point}, true))
-		}
+	if len(gui.selection.points) > 0 {
+		gui.change_selected(true)
 		return
 	}
 	if home, ok := gui.selected_homepoint(); ok {
@@ -351,22 +450,20 @@ func (gui *editor) delete_selected() {
 }
 
 func (gui *editor) has_deletable() bool {
-	if gui.count_lassoed(false) > 0 || gui.view.selected_point != nil {
-		return true
-	}
 	_, has_home := gui.selected_homepoint()
-	return has_home
+	return has_home || gui.selection.count(false) > 0
 }
 
+// isolate_segment shows the whole segment that the selected points belong to.
 func (gui *editor) isolate_segment() {
-	point := gui.view.selected_point
-	if point == nil {
+	device, ok := gui.selection.only_device()
+	if !ok || !gui.selection.is_one_segment {
 		return
 	}
-	start, end, ok := gui.view.tracks.find_segment(*point)
-	if ok {
-		gui.problem = ""
-		gui.wanted = nil
-		gui.source.open_trip(gui.current.path, point.device_id, start, end)
-	}
+	gui.problem = ""
+	gui.wanted = nil
+	gui.source.open_trip(
+		gui.current.path, device.device_id, device.points[0].time, device.points[len(device.points)-1].time,
+		gui.edits.time_edits(device.device_id),
+	)
 }

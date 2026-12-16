@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"math"
+	"sort"
 	"time"
 )
 
@@ -26,18 +27,39 @@ type track_stats struct {
 	paused   time.Duration
 }
 
-func measure_track(points []trkpt) track_stats {
+// absences are the times of points that aren't loaded, see loaded_view. Nothing is
+// measured across them either.
+func measure_track(points []trkpt, absences []int64) track_stats {
 	stats := track_stats{count: len(points)}
 	for index := 1; index < len(points); index++ {
-		gap := time.Duration(points[index].time-points[index-1].time) * time.Millisecond
-		if gap > stop_over_threshold*time.Millisecond {
-			stats.paused += gap
-			continue
+		previous, point := &points[index-1], &points[index]
+		if is_continuous(absences, previous.time, point.time) {
+			stats.add(previous, point)
+		} else {
+			stats.paused += milliseconds_between(previous, point)
 		}
-		stats.moving += gap
-		stats.distance += distance_between(points[index-1], points[index])
 	}
 	return stats
+}
+
+// add measures from one point to the next.
+func (stats *track_stats) add(previous *trkpt, point *trkpt) {
+	stats.moving += milliseconds_between(previous, point)
+	stats.distance += distance_between(*previous, *point)
+}
+
+func milliseconds_between(previous *trkpt, point *trkpt) time.Duration {
+	return time.Duration(point.time-previous.time) * time.Millisecond
+}
+
+// is_continuous is whether a device went straight from one point to the next, with
+// no long gap and nothing missing between them.
+func is_continuous(absences []int64, from int64, to int64) bool {
+	if to-from > stop_over_threshold {
+		return false
+	}
+	next := sort.Search(len(absences), func(index int) bool { return absences[index] > from })
+	return next == len(absences) || absences[next] >= to
 }
 
 // speed is in meters per second.

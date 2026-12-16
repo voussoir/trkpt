@@ -45,6 +45,7 @@ const (
 	menu_use_start
 	menu_use_end
 	menu_isolate
+	menu_restore_points
 )
 
 // menu_panels are the items that show and hide panels.
@@ -132,18 +133,15 @@ func application_menus(include_quit bool) []menu {
 
 // context_menu lists what can be done with whatever was right-clicked.
 func (gui *editor) context_menu() []menu_item {
-	if gui.view.selected_point != nil {
-		return []menu_item{
-			{action: menu_delete, label: "&Delete point"},
-			{action: menu_interpolate, label: "&Interpolate with another point"},
-			{action: menu_straighten, label: "&Straighten to another point"},
-			menu_separator,
-			{action: menu_use_start, label: "Use as s&tart"},
-			{action: menu_use_end, label: "Use as &end"},
-			{action: menu_isolate, label: "Is&olate segment"},
-			menu_separator,
-			{action: menu_add_homepoint, label: "Add &homepoint here"},
+	if actions := gui.selection_actions(); len(actions) > 0 {
+		var items []menu_item
+		for _, current := range actions {
+			if current.action == menu_use_start {
+				items = append(items, menu_separator)
+			}
+			items = append(items, menu_item{action: current.action, label: current.menu_label})
 		}
+		return append(items, menu_separator, menu_item{action: menu_add_homepoint, label: "Add &homepoint here"})
 	}
 	if _, ok := gui.selected_homepoint(); ok {
 		return []menu_item{{action: menu_delete, label: "&Delete homepoint"}}

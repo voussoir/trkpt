@@ -160,7 +160,7 @@ func (gui *editor) show_whole_trip() {
 	value := &panel.visits[panel.alone]
 	gui.problem = ""
 	gui.wanted = nil
-	gui.source.open_trip(panel.here.path, value.device_id, value.start_time, value.end_time)
+	gui.source.open_trip(panel.here.path, value.device_id, value.start_time, value.end_time, gui.edits.time_edits(value.device_id))
 }
 
 func (gui *editor) set_all_visits_hidden(is_hidden bool) {

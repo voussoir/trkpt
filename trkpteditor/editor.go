@@ -84,10 +84,8 @@ type editor struct {
 	stroke *stroke
 	drag   object_drag
 	// Waiting for a second point, to interpolate or straighten.
-	pairing *pairing
-	// The points chosen with the lasso or the rectangle, by ID.
-	lassoed          map[int64]lassoed_point
-	lasso            lasso_controls
+	pairing          *pairing
+	selection        selection
 	home_form        home_form
 	was_in_home_form bool
 	// The place that was right-clicked.
@@ -391,20 +389,22 @@ func (gui *editor) refresh_shown() {
 			track.points = remaining
 			if len(track.points) > 0 {
 				gui.shown = append(gui.shown, track)
-				gui.stats = append(gui.stats, measure_track(track.points))
+				gui.stats = append(gui.stats, measure_track(track.points, gui.absences(track.device_id)))
 			}
 		}
 	}
 	gui.notice = ""
 	gui.view.tracks.set_tracks(gui.shown)
 	gui.set_erased(erased)
-	if selected := gui.view.selected_point; selected != nil {
-		gui.view.selected_point = nil
-		if point, ok := gui.find_shown(selected.device_id, selected.time); ok {
-			gui.view.selected_point = &point
-		}
+	gui.refresh_selection()
+}
+
+// absences is empty unless the map is showing "When was I here".
+func (gui *editor) absences(device_id string) []int64 {
+	if gui.current == nil {
+		return nil
 	}
-	gui.refresh_lassoed()
+	return gui.current.absences[device_id]
 }
 
 // visible_added returns the added points that should be showing, including ones
@@ -466,35 +466,42 @@ func (gui *editor) find_point_at(x float64, y float64) (trkpt, bool) {
 }
 
 // right_click_map selects whatever is under the mouse, and shows what can be done
-// with it.
+// with it. If that is already selected, the rest of the selection is kept.
 func (gui *editor) right_click_map(x float64, y float64) {
 	if gui.current == nil {
 		return
 	}
 	gui.pairing = nil
-	gui.click_map(x, y)
+	if _, ok := gui.find_selected_at(x, y, func(*trkpt) bool { return true }); !ok {
+		gui.click_map(x, y, false)
+	}
 	lat, lon := lat_lon_from_world(gui.view.camera.world_from_screen(x, y))
 	gui.context_lat, gui.context_lon = lat, wrap_longitude(lon)
 	gui.show_popup(gui.context_menu())
 }
 
-// click_map selects whatever is under the mouse.
-func (gui *editor) click_map(x float64, y float64) {
-	camera := &gui.view.camera
-	if gui.pairing != nil {
-		if point, ok := gui.find_point_at(x, y); ok {
+// click_map selects whatever is under the mouse. When adding, it selects or
+// unselects one more point.
+func (gui *editor) click_map(x float64, y float64, is_adding bool) {
+	point, has_point := gui.find_point_at(x, y)
+	switch {
+	case gui.pairing != nil:
+		if has_point {
 			gui.finish_pairing(point)
+		}
+		return
+	case is_adding:
+		if has_point {
+			gui.toggle_points(map[int64]bool{point.id: false})
 		}
 		return
 	}
 	gui.deselect()
 	// Homepoints come first, because they often have many points around them.
-	if home, ok := gui.view.find_homepoint(x, y, home_click_dp*camera.density); ok {
+	if home, ok := gui.view.find_homepoint(x, y, home_click_dp*gui.view.camera.density); ok {
 		gui.select_homepoint(home)
-		return
-	}
-	if point, ok := gui.find_point_at(x, y); ok {
-		gui.view.selected_point = &point
+	} else if has_point {
+		gui.select_points(map[int64]bool{point.id: false}, false)
 	}
 }
 
@@ -610,13 +617,15 @@ func (gui *editor) handle_menu(action menu_action) {
 	case menu_interpolate, menu_straighten:
 		gui.begin_pairing(action)
 	case menu_use_start:
-		if point := gui.view.selected_point; point != nil {
-			gui.show_times(time_range{start: point.time, end: max(gui.times.end, point.time+1)}, false)
+		if first, _ := gui.selection.times(); len(gui.selection.points) > 0 {
+			gui.show_times(time_range{start: first, end: max(gui.times.end, first+1)}, false)
 		}
 	case menu_use_end:
-		if point := gui.view.selected_point; point != nil {
-			gui.show_times(time_range{start: min(gui.times.start, point.time), end: point.time + 1}, false)
+		if _, last := gui.selection.times(); len(gui.selection.points) > 0 {
+			gui.show_times(time_range{start: min(gui.times.start, last), end: last + 1}, false)
 		}
+	case menu_restore_points:
+		gui.change_selected(false)
 	case menu_isolate:
 		gui.isolate_segment()
 	case menu_export:
