@@ -8,7 +8,15 @@ import (
 
 const (
 	min_zoom = 2.0
-	max_zoom = 20.0
+
+	// Tiles only go up to max_tile_zoom and are enlarged beyond that, but points
+	// that are close together are easier to tell apart. At this zoom, one dp is
+	// about a centimeter at the equator.
+	max_zoom = 24.0
+
+	// Fitting a single point, or a few close together, shouldn't zoom in all
+	// the way.
+	max_fit_zoom = 17.0
 )
 
 // A map_camera decides which part of the world is visible, and converts between
@@ -91,4 +99,30 @@ func (camera *map_camera) clamp() {
 		return
 	}
 	camera.center.y = math.Max(half_height, math.Min(1-half_height, camera.center.y))
+}
+
+func (camera *map_camera) visible_bounds() world_bounds {
+	return world_bounds{
+		min: camera.world_from_screen(0, 0),
+		max: camera.world_from_screen(camera.width, camera.height),
+	}
+}
+
+// fit shows the whole of the given area, with at least the given number of
+// pixels around it.
+func (camera *map_camera) fit(bounds world_bounds, margin float64) {
+	available_width := math.Max(1, camera.width-2*margin)
+	available_height := math.Max(1, camera.height-2*margin)
+	tile := tile_size_dp * camera.density
+
+	// Dividing by zero is fine here. The result is infinity, which is limited.
+	zoom_x := math.Log2(available_width / (bounds.max.x - bounds.min.x) / tile)
+	zoom_y := math.Log2(available_height / (bounds.max.y - bounds.min.y) / tile)
+
+	camera.zoom = math.Max(min_zoom, math.Min(max_fit_zoom, math.Min(zoom_x, zoom_y)))
+	camera.center = world_point{
+		x: (bounds.min.x + bounds.max.x) / 2,
+		y: (bounds.min.y + bounds.max.y) / 2,
+	}
+	camera.clamp()
 }

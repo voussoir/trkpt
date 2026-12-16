@@ -7,3 +7,9 @@
 *.ico
 *.syso
 /trkpt_*.png
+
+# Databases contain location history and must never be committed.
+*.db
+*.db-journal
+*.db-wal
+*.db-shm

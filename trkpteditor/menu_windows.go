@@ -1,0 +1,162 @@
+package main
+
+import (
+	"log"
+	"syscall"
+	"unsafe"
+
+	"gioui.org/app"
+	"gioui.org/io/event"
+	"golang.org/x/sys/windows"
+)
+
+const (
+	// The menus only display their shortcuts. Windows needs changes to the
+	// message loop to handle them, and that belongs to Gio.
+	menus_handle_shortcuts = false
+	menus_include_quit     = true
+
+	mf_string     = 0x0000
+	mf_grayed     = 0x0001
+	mf_popup      = 0x0010
+	wm_command    = 0x0111
+	wm_syskeydown = 0x0104
+	wm_syskeyup   = 0x0105
+	vk_f10        = 0x79
+)
+
+var (
+	user32              = windows.NewLazySystemDLL("user32.dll")
+	append_menu         = user32.NewProc("AppendMenuW")
+	call_window_proc    = user32.NewProc("CallWindowProcW")
+	create_menu         = user32.NewProc("CreateMenu")
+	create_popup_menu   = user32.NewProc("CreatePopupMenu")
+	def_window_proc     = user32.NewProc("DefWindowProcW")
+	enable_menu_item    = user32.NewProc("EnableMenuItem")
+	set_menu            = user32.NewProc("SetMenu")
+	set_window_long_ptr = user32.NewProc("SetWindowLongPtrW")
+	set_window_text     = user32.NewProc("SetWindowTextW")
+
+	menu_wndproc_callback = syscall.NewCallback(menu_wndproc)
+	menu_original_wndproc uintptr
+	menu_window_queue     *menu_queue
+)
+
+type native_menu struct {
+	menu_queue
+	window  *app.Window
+	hwnd    uintptr
+	bar     uintptr
+	enabled map[menu_action]bool
+}
+
+func new_native_menu(window *app.Window) *native_menu {
+	return &native_menu{
+		menu_queue: menu_queue{changed: window.Invalidate},
+		window:     window,
+		enabled:    make(map[menu_action]bool),
+	}
+}
+
+func (bar *native_menu) handle_event(received event.Event) {
+	view, ok := received.(app.Win32ViewEvent)
+	if !ok {
+		return
+	}
+	if !view.Valid() {
+		// The window has closed, and took its menus with it.
+		bar.hwnd = 0
+		bar.bar = 0
+		return
+	}
+	if bar.hwnd != 0 {
+		return
+	}
+	bar.hwnd = view.HWND
+	menu_window_queue = &bar.menu_queue
+	bar.window.Run(bar.install)
+}
+
+// install must be called on the window's own thread.
+func (bar *native_menu) install() {
+	handle, _, err := create_menu.Call()
+	if handle == 0 {
+		log.Printf("Creating the menu bar: %v", err)
+		return
+	}
+	for _, contents := range application_menus(menus_include_quit) {
+		popup, _, err := create_popup_menu.Call()
+		if popup == 0 {
+			log.Printf("Creating the %s menu: %v", contents.title, err)
+			continue
+		}
+		for _, item := range contents.items {
+			append_menu_text(popup, mf_string, uintptr(item.action), item.windows_label())
+		}
+		append_menu_text(handle, mf_string|mf_popup, popup, contents.title)
+	}
+
+	// The messages must be received before there is anything to click.
+	// This index is GWLP_WNDPROC, which is -4.
+	menu_original_wndproc, _, _ = set_window_long_ptr.Call(bar.hwnd, ^uintptr(3), menu_wndproc_callback)
+	if result, _, err := set_menu.Call(bar.hwnd, handle); result == 0 {
+		log.Printf("Showing the menu bar: %v", err)
+		return
+	}
+	bar.bar = handle
+}
+
+func append_menu_text(handle uintptr, flags uintptr, id uintptr, label string) {
+	text, err := windows.UTF16PtrFromString(label)
+	if err != nil {
+		log.Printf("Adding %q to a menu: %v", label, err)
+		return
+	}
+	result, _, err := append_menu.Call(handle, flags, id, uintptr(unsafe.Pointer(text)))
+	if result == 0 {
+		log.Printf("Adding %q to a menu: %v", label, err)
+	}
+}
+
+func (bar *native_menu) set_enabled(action menu_action, enabled bool) {
+	previous, known := bar.enabled[action]
+	if bar.bar == 0 || (known && previous == enabled) {
+		return
+	}
+	bar.enabled[action] = enabled
+	flags := uintptr(0)
+	if !enabled {
+		flags = mf_grayed
+	}
+	bar.window.Run(func() { enable_menu_item.Call(bar.bar, uintptr(action), flags) })
+}
+
+// set_title avoids Gio's own title option. Gio sets the size of the window again
+// at the same time, without leaving room for a menu bar, so the window would
+// become slightly shorter every time.
+func (bar *native_menu) set_title(title string) {
+	if bar.hwnd == 0 {
+		return
+	}
+	text, err := windows.UTF16PtrFromString(title)
+	if err != nil {
+		return
+	}
+	bar.window.Run(func() { set_window_text.Call(bar.hwnd, uintptr(unsafe.Pointer(text))) })
+}
+
+func menu_wndproc(hwnd uintptr, message uintptr, wparam uintptr, lparam uintptr) uintptr {
+	switch {
+	case message == wm_command && lparam == 0 && wparam>>16 == 0:
+		// The high word and lparam are zero when the source is a menu.
+		menu_window_queue.choose(menu_action(wparam & 0xffff))
+		return 0
+
+	case (message == wm_syskeydown || message == wm_syskeyup) && wparam == vk_f10:
+		// Gio keeps F10 for itself, but it should open the menu bar.
+		result, _, _ := def_window_proc.Call(hwnd, message, wparam, lparam)
+		return result
+	}
+	result, _, _ := call_window_proc.Call(menu_original_wndproc, hwnd, message, wparam, lparam)
+	return result
+}

@@ -112,7 +112,7 @@ func test_view(camera map_camera) *map_view {
 }
 
 func TestVisibleTilesCoverTheScreen(t *testing.T) {
-	for _, zoom := range []float64{2, 3.49, 3.51, 12.5, 19, 20} {
+	for _, zoom := range []float64{2, 3.49, 3.51, 12.5, 19, 20, 22.3, max_zoom} {
 		camera := test_camera()
 		camera.zoom = zoom
 		camera.clamp()

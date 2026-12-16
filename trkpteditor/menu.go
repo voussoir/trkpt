@@ -1,0 +1,90 @@
+package main
+
+import (
+	"strings"
+	"sync"
+
+	"gioui.org/io/key"
+)
+
+// A menu_action is something the user can choose from the menu bar. The numbers
+// are also used as the IDs of the native menu items.
+type menu_action int
+
+const (
+	menu_open menu_action = iota + 1
+	menu_quit
+	menu_zoom_in
+	menu_zoom_out
+	menu_fit_track
+)
+
+type menu_item struct {
+	action menu_action
+	// As in Windows, & comes before the letter that chooses the item when the
+	// menu is open. Macs don't have these, so it is removed there.
+	label string
+	// The shortcut is used with Ctrl, or with Cmd on a Mac.
+	shortcut key.Name
+}
+
+type menu struct {
+	title string
+	items []menu_item
+}
+
+// application_menus lists the contents of the menu bar. Each platform turns this
+// into native menus. Macs already have Quit in the menu named after the program.
+func application_menus(include_quit bool) []menu {
+	file := menu{title: "&File", items: []menu_item{
+		{action: menu_open, label: "&Open...", shortcut: "O"},
+	}}
+	if include_quit {
+		file.items = append(file.items, menu_item{action: menu_quit, label: "&Quit", shortcut: "Q"})
+	}
+	view := menu{title: "&View", items: []menu_item{
+		{action: menu_zoom_in, label: "Zoom &in", shortcut: "+"},
+		{action: menu_zoom_out, label: "Zoom &out", shortcut: "-"},
+		{action: menu_fit_track, label: "&Fit track", shortcut: "0"},
+	}}
+	return []menu{file, view}
+}
+
+func without_mnemonic(label string) string {
+	return strings.Replace(label, "&", "", 1)
+}
+
+// windows_label shows the shortcut at the right side of the menu.
+func (item menu_item) windows_label() string {
+	if item.shortcut == "" {
+		return item.label
+	}
+	shortcut := strings.NewReplacer("+", "Plus", "-", "Minus").Replace(string(item.shortcut))
+	return item.label + "\tCtrl+" + shortcut
+}
+
+// A menu_queue holds the actions that were chosen until the next frame. Native
+// menus report them from the system's own thread.
+type menu_queue struct {
+	mutex   sync.Mutex
+	chosen  []menu_action
+	changed func()
+}
+
+func (queue *menu_queue) choose(action menu_action) {
+	queue.mutex.Lock()
+	queue.chosen = append(queue.chosen, action)
+	queue.mutex.Unlock()
+	// On a Mac, Gio's Invalidate waits for itself forever if it is called from
+	// the system's thread, which is the one that runs this.
+	go queue.changed()
+}
+
+// take returns the actions chosen since the last call.
+func (queue *menu_queue) take() []menu_action {
+	queue.mutex.Lock()
+	defer queue.mutex.Unlock()
+	chosen := queue.chosen
+	queue.chosen = nil
+	return chosen
+}

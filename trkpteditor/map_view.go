@@ -38,6 +38,7 @@ const (
 	zoom_button_dp     = 40
 	zoom_icon_dp       = 20
 	map_margin_dp      = 12
+	fit_margin_dp      = 48
 	map_text_size      = 12
 	map_text_inset_dp  = 4
 	zoom_button_gap_dp = 8
@@ -56,7 +57,11 @@ var (
 type map_view struct {
 	camera map_camera
 	tiles  *tile_store
+	tracks *track_layer
 	shaper *text.Shaper
+
+	// Fitting waits for the next frame, when the size of the map is known.
+	fit_requested bool
 
 	zoom_in_icon       *widget.Icon
 	zoom_out_icon      *widget.Icon
@@ -77,15 +82,28 @@ func new_map_view(tiles *tile_store, shaper *text.Shaper) *map_view {
 	return &map_view{
 		camera:        map_camera{center: world_from_lat_lon(20, 0), zoom: 3, density: 1},
 		tiles:         tiles,
+		tracks:        new_track_layer(),
 		shaper:        shaper,
 		zoom_in_icon:  must_load_icon("zoom_in"),
 		zoom_out_icon: must_load_icon("zoom_out"),
 	}
 }
 
+// show_tracks replaces the tracks and moves the map to show all of them.
+func (view *map_view) show_tracks(tracks []device_track) {
+	view.tracks.set_tracks(tracks)
+	view.fit_requested = true
+}
+
 func (view *map_view) layout(gtx layout.Context) layout.Dimensions {
 	size := gtx.Constraints.Max
 	view.camera.resize(size.X, size.Y, gtx.Metric.PxPerDp)
+	if view.fit_requested {
+		view.fit_requested = false
+		if !view.tracks.is_empty() {
+			view.camera.fit(view.tracks.bounds, float64(gtx.Dp(fit_margin_dp)))
+		}
+	}
 	view.handle_buttons(gtx)
 	view.handle_pointer(gtx)
 
@@ -95,6 +113,7 @@ func (view *map_view) layout(gtx layout.Context) layout.Dimensions {
 	event.Op(gtx.Ops, view)
 	paint.Fill(gtx.Ops, color_map_empty)
 	view.draw_tiles(gtx.Ops)
+	view.tracks.layout(gtx, &view.camera)
 	area.Pop()
 
 	view.layout_zoom_buttons(gtx)

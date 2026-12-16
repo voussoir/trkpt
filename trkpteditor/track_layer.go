@@ -1,0 +1,347 @@
+package main
+
+import (
+	"image"
+	"image/color"
+	"math"
+
+	"gioui.org/f32"
+	"gioui.org/layout"
+	"gioui.org/op"
+	"gioui.org/op/clip"
+	"gioui.org/op/paint"
+	"gioui.org/widget"
+)
+
+const (
+	// The same as STOP_OVER_THRESHOLD in trkpt's Keys.kt, in milliseconds.
+	// Lines are broken at longer gaps than this.
+	stop_over_threshold = 5 * 60 * 1000
+
+	// Individual points are shown from this zoom, as in trkpt.
+	point_zoom = 16
+
+	track_line_dp   = 2.5
+	track_point_dp  = 3.5
+	track_marker_dp = 48
+
+	// Gio redraws many short paths much faster than one long one.
+	points_per_path = 50
+
+	// Tracks are prepared for an area this many times larger than the map, so
+	// that panning doesn't need them to be prepared again right away.
+	prepared_margin = 1.0
+)
+
+var (
+	color_track_start = color.NRGBA{R: 0x4c, G: 0xaf, B: 0x50, A: 0xff}
+	color_track_end   = color.NRGBA{R: 0xdc, G: 0x3d, B: 0x33, A: 0xff}
+
+	// The first is trkpt's fuchsia. They are chosen to stand out from each
+	// other and from the colors that OSM uses for roads, parks and water.
+	device_colors = []color.NRGBA{
+		{R: 0xff, G: 0x00, B: 0xff, A: 0xff},
+		{R: 0x00, G: 0x52, B: 0xff, A: 0xff},
+		{R: 0xe6, G: 0x3c, B: 0x00, A: 0xff},
+		{R: 0x00, G: 0x80, B: 0x60, A: 0xff},
+		{R: 0x6a, G: 0x1b, B: 0xd1, A: 0xff},
+		{R: 0x8a, G: 0x4b, B: 0x08, A: 0xff},
+		{R: 0xc2, G: 0x00, B: 0x52, A: 0xff},
+		{R: 0x1a, G: 0x1a, B: 0x1a, A: 0xff},
+	}
+)
+
+func device_color(device_index int) color.NRGBA {
+	return device_colors[device_index%len(device_colors)]
+}
+
+type world_bounds struct {
+	min world_point
+	max world_point
+}
+
+func (bounds *world_bounds) include(point world_point) {
+	bounds.min.x = math.Min(bounds.min.x, point.x)
+	bounds.min.y = math.Min(bounds.min.y, point.y)
+	bounds.max.x = math.Max(bounds.max.x, point.x)
+	bounds.max.y = math.Max(bounds.max.y, point.y)
+}
+
+func (bounds world_bounds) overlaps(other world_bounds) bool {
+	return bounds.min.x <= other.max.x && bounds.max.x >= other.min.x &&
+		bounds.min.y <= other.max.y && bounds.max.y >= other.min.y
+}
+
+func empty_world_bounds() world_bounds {
+	infinity := math.Inf(1)
+	return world_bounds{
+		min: world_point{x: infinity, y: infinity},
+		max: world_point{x: -infinity, y: -infinity},
+	}
+}
+
+// A drawn_track is a device's points in world coordinates.
+type drawn_track struct {
+	color  color.NRGBA
+	points []world_point
+	// The index of the first point of each segment.
+	segments []int
+}
+
+// A track_layer draws tracks over the map.
+type track_layer struct {
+	tracks     []drawn_track
+	bounds     world_bounds
+	start_icon *widget.Icon
+	end_icon   *widget.Icon
+
+	// The drawing operations are kept between frames, and only moved when the
+	// map is panned. They are relative to prepared_center, which also keeps the
+	// 32-bit coordinates that Gio uses small enough to be exact.
+	operations        op.Ops
+	prepared          op.CallOp
+	is_prepared       bool
+	prepared_center   world_point
+	prepared_bounds   world_bounds
+	prepared_scale    float64
+	prepared_density  float64
+	preparation_count int
+}
+
+func new_track_layer() *track_layer {
+	return &track_layer{
+		bounds:     empty_world_bounds(),
+		start_icon: must_load_icon("track_start"),
+		end_icon:   must_load_icon("track_end"),
+	}
+}
+
+func (layer *track_layer) set_tracks(tracks []device_track) {
+	layer.tracks = nil
+	layer.bounds = empty_world_bounds()
+	layer.is_prepared = false
+
+	var previous world_point
+	started := false
+	for _, track := range tracks {
+		drawn := drawn_track{
+			color:  device_color(track.device_index),
+			points: make([]world_point, len(track.points)),
+		}
+		for index, point := range track.points {
+			position := world_from_lat_lon(point.lat, point.lon)
+			if started {
+				// Crossing the 180th meridian should be a short step rather
+				// than a line all the way around the world.
+				position.x += math.Round(previous.x - position.x)
+			}
+			if index == 0 || point.time-track.points[index-1].time > stop_over_threshold {
+				drawn.segments = append(drawn.segments, index)
+			}
+			drawn.points[index] = position
+			layer.bounds.include(position)
+			previous = position
+			started = true
+		}
+		layer.tracks = append(layer.tracks, drawn)
+	}
+}
+
+func (layer *track_layer) is_empty() bool {
+	return layer.bounds.min.x > layer.bounds.max.x
+}
+
+func (track *drawn_track) segment_end(segment int) int {
+	if segment+1 < len(track.segments) {
+		return track.segments[segment+1]
+	}
+	return len(track.points)
+}
+
+func (layer *track_layer) layout(gtx layout.Context, camera *map_camera) {
+	if layer.is_empty() {
+		return
+	}
+
+	// When zoomed far out, the world repeats, and so do the tracks.
+	screen := camera.visible_bounds()
+	first := int(math.Ceil(screen.min.x - layer.bounds.max.x))
+	last := int(math.Floor(screen.max.x - layer.bounds.min.x))
+	if first > last {
+		// Off to one side. The lines may still be wide enough to see, so use
+		// the nearest copy.
+		middle := (layer.bounds.min.x + layer.bounds.max.x) / 2
+		first = int(math.Round(camera.center.x - middle))
+		last = first
+	}
+
+	// Only one copy can be prepared at a time, but when there are several, the
+	// zoom is so low that a single preparation covers all of them.
+	primary := (first + last) / 2
+	layer.prepare(gtx, camera, primary)
+	for copy := first; copy <= last; copy++ {
+		x, y := camera.screen_from_world(world_point{
+			x: layer.prepared_center.x + float64(copy),
+			y: layer.prepared_center.y,
+		})
+		// Whole pixels let Gio reuse the shapes it has already drawn.
+		offset := op.Offset(image.Pt(int(math.Round(x)), int(math.Round(y)))).Push(gtx.Ops)
+		layer.prepared.Add(gtx.Ops)
+		offset.Pop()
+	}
+
+	for copy := first; copy <= last; copy++ {
+		layer.layout_markers(gtx, camera, float64(copy))
+	}
+}
+
+// prepare records the drawing operations, unless the existing ones will do.
+func (layer *track_layer) prepare(gtx layout.Context, camera *map_camera, copy int) {
+	screen := camera.visible_bounds()
+	screen.min.x -= float64(copy)
+	screen.max.x -= float64(copy)
+
+	scale := camera.world_size()
+	if layer.is_prepared &&
+		layer.prepared_scale == scale &&
+		layer.prepared_density == camera.density &&
+		layer.prepared_bounds.min.x <= screen.min.x && layer.prepared_bounds.max.x >= screen.max.x &&
+		layer.prepared_bounds.min.y <= screen.min.y && layer.prepared_bounds.max.y >= screen.max.y {
+		return
+	}
+
+	margin_x := (screen.max.x - screen.min.x) * prepared_margin
+	margin_y := (screen.max.y - screen.min.y) * prepared_margin
+	layer.prepared_bounds = world_bounds{
+		min: world_point{x: screen.min.x - margin_x, y: screen.min.y - margin_y},
+		max: world_point{x: screen.max.x + margin_x, y: screen.max.y + margin_y},
+	}
+	layer.prepared_center = world_point{x: camera.center.x - float64(copy), y: camera.center.y}
+	layer.prepared_scale = scale
+	layer.prepared_density = camera.density
+	layer.is_prepared = true
+	layer.preparation_count++
+
+	layer.operations.Reset()
+	recorder := op.Record(&layer.operations)
+	for index := range layer.tracks {
+		layer.draw_lines(&layer.tracks[index], float32(track_line_dp*camera.density))
+	}
+	if camera.zoom >= point_zoom {
+		for index := range layer.tracks {
+			layer.draw_points(&layer.tracks[index], float32(track_point_dp*camera.density))
+		}
+	}
+	layer.prepared = recorder.Stop()
+}
+
+// relative converts a position into pixels from prepared_center.
+func (layer *track_layer) relative(point world_point) f32.Point {
+	return f32.Point{
+		X: float32((point.x - layer.prepared_center.x) * layer.prepared_scale),
+		Y: float32((point.y - layer.prepared_center.y) * layer.prepared_scale),
+	}
+}
+
+func (layer *track_layer) draw_lines(track *drawn_track, width float32) {
+	for segment, segment_start := range track.segments {
+		last := track.segment_end(segment) - 1
+		// Each piece begins at the point where the one before it ended.
+		for start := segment_start; start < last; start += points_per_path {
+			end := min(start+points_per_path, last)
+
+			bounds := empty_world_bounds()
+			for _, point := range track.points[start : end+1] {
+				bounds.include(point)
+			}
+			if !bounds.overlaps(layer.prepared_bounds) {
+				continue
+			}
+
+			var path clip.Path
+			path.Begin(&layer.operations)
+			path.MoveTo(layer.relative(track.points[start]))
+			for _, point := range track.points[start+1 : end+1] {
+				path.LineTo(layer.relative(point))
+			}
+			shape := clip.Stroke{Path: path.End(), Width: width}.Op()
+			paint.FillShape(&layer.operations, track.color, shape)
+		}
+	}
+}
+
+// draw_points draws each point as an octagon, which looks round at this size
+// and needs far fewer calculations than a circle.
+func (layer *track_layer) draw_points(track *drawn_track, radius float32) {
+	var corners [8]f32.Point
+	for index := range corners {
+		angle := (float64(index) + 0.5) * math.Pi / 4
+		corners[index] = f32.Pt(radius*float32(math.Cos(angle)), radius*float32(math.Sin(angle)))
+	}
+
+	var path clip.Path
+	count := 0
+	finish := func() {
+		if count > 0 {
+			paint.FillShape(&layer.operations, track.color, clip.Outline{Path: path.End()}.Op())
+			count = 0
+		}
+	}
+	for _, point := range track.points {
+		if point.x < layer.prepared_bounds.min.x || point.x > layer.prepared_bounds.max.x ||
+			point.y < layer.prepared_bounds.min.y || point.y > layer.prepared_bounds.max.y {
+			continue
+		}
+		if count == 0 {
+			path = clip.Path{}
+			path.Begin(&layer.operations)
+		}
+		center := layer.relative(point)
+		path.MoveTo(center.Add(corners[0]))
+		for _, corner := range corners[1:] {
+			path.LineTo(center.Add(corner))
+		}
+		path.Close()
+		count++
+		if count == points_per_path {
+			finish()
+		}
+	}
+	finish()
+}
+
+func (layer *track_layer) layout_markers(gtx layout.Context, camera *map_camera, copy float64) {
+	for index := range layer.tracks {
+		track := &layer.tracks[index]
+		for segment, start := range track.segments {
+			end := track.segment_end(segment) - 1
+			// When they overlap, the start is easier to miss, so it goes on top.
+			if end != start {
+				layout_marker(gtx, camera, layer.end_icon, color_track_end, track.points[end], copy)
+			}
+			layout_marker(gtx, camera, layer.start_icon, color_track_start, track.points[start], copy)
+		}
+	}
+}
+
+// layout_marker draws a pin. Its tip is at the center of the icon.
+func layout_marker(
+	gtx layout.Context,
+	camera *map_camera,
+	icon *widget.Icon,
+	value color.NRGBA,
+	point world_point,
+	copy float64,
+) {
+	side := gtx.Dp(track_marker_dp)
+	x, y := camera.screen_from_world(world_point{x: point.x + copy, y: point.y})
+	left := int(math.Round(x)) - side/2
+	top := int(math.Round(y)) - side/2
+	if left+side < 0 || top+side < 0 || left > gtx.Constraints.Max.X || top > gtx.Constraints.Max.Y {
+		return
+	}
+
+	defer op.Offset(image.Pt(left, top)).Push(gtx.Ops).Pop()
+	gtx.Constraints = layout.Exact(image.Pt(side, side))
+	icon.Layout(gtx, value)
+}
