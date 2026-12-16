@@ -3,24 +3,21 @@ package main
 import (
 	"errors"
 	"image"
-	"math"
 	"path/filepath"
-	"strconv"
-	"strings"
 	"time"
-	"unicode"
 
 	"gioui.org/io/key"
 	"gioui.org/layout"
 	"gioui.org/text"
-	"gioui.org/unit"
 	"gioui.org/widget"
 )
 
 const (
 	toolbar_height_dp = 36
 	ui_wide_gap_dp    = 14
-	go_to_width_dp    = 180
+	// Buttons that stay at the top of a panel while its list scrolls.
+	pinned_row_dp        = 32
+	toolbar_separator_dp = 22
 )
 
 // A device_layer is how one device is shown, like a layer in a drawing program.
@@ -100,11 +97,8 @@ type editor struct {
 	timeline   timeline
 
 	here_button widget.Clickable
-	go_to_field widget.Editor
-	// Text that couldn't be read as coordinates.
-	go_to_problem bool
-	zones         zones_panel
-	zone_button   widget.Clickable
+	zones       zones_panel
+	zone_button widget.Clickable
 }
 
 type wanted_times struct {
@@ -138,8 +132,6 @@ func new_editor(view *map_view, source *loader, density *density_index, shaper *
 	view.on_stroke_end = gui.end_stroke
 	view.layout_controls = gui.layout_brush_panel
 	gui.visits.alone = -1
-	gui.go_to_field.SingleLine = true
-	gui.go_to_field.Submit = true
 	gui.add_panels()
 	gui.panels.changed = gui.settings_changed
 	view.on_click = gui.click_map
@@ -448,7 +440,6 @@ func (gui *editor) settings_changed() {
 func (gui *editor) layout(gtx layout.Context) layout.Dimensions {
 	gui.handle_loading()
 	gui.handle_keys(gtx)
-	gui.handle_toolbar(gtx)
 	gui.handle_editing(gtx)
 	gui.update_menu()
 
@@ -572,86 +563,38 @@ func (gui *editor) handle_keys(gtx layout.Context) {
 	}
 }
 
-func (gui *editor) handle_toolbar(gtx layout.Context) {
-	for gui.previous_button.Clicked(gtx) {
-		gui.show_previous_day()
-	}
-	for gui.next_button.Clicked(gtx) {
-		gui.show_next_day()
-	}
-	for gui.here_button.Clicked(gtx) {
-		gui.when_was_i_here()
-	}
-	for {
-		received, ok := gui.go_to_field.Update(gtx)
-		if !ok {
-			break
-		}
-		switch received.(type) {
-		case widget.ChangeEvent:
-			gui.go_to_problem = false
-		case widget.SubmitEvent:
-			gui.submit_go_to()
-		}
-	}
-	for gui.zone_button.Clicked(gtx) {
-		if gui.panels.is_visible(panel_time_zone) {
-			gui.panels.hide(panel_time_zone)
-		} else {
-			gui.show_time_zones()
-		}
-	}
-}
-
 func (gui *editor) layout_toolbar(gtx layout.Context) layout.Dimensions {
 	size := gtx.Constraints.Max
 	fill(gtx, image.Rectangle{Max: size}, theme.background)
 	fill(gtx, image.Rect(0, size.Y-one_dp(gtx), size.X, size.Y), theme.border)
 
-	var children []layout.FlexChild
-	add := func(widget layout.Widget) {
-		children = append(children, layout.Rigid(widget))
-	}
-	add_gap := func(width unit.Dp) {
-		add(layout.Spacer{Width: width}.Layout)
+	children := []layout.FlexChild{
+		layout.Rigid(layout.Spacer{Width: ui_gap_dp}.Layout),
+		layout.Rigid(gui.layout_save_buttons),
+		layout.Rigid(gui.layout_separator),
+		layout.Rigid(gui.layout_tool_buttons),
+		layout.Rigid(layout.Spacer{Width: ui_wide_gap_dp}.Layout),
 	}
 	if gui.current != nil {
-		has_previous, has_next := gui.has_neighbors()
-		add(func(gtx layout.Context) layout.Dimensions {
-			return gui.kit.button(gtx, &gui.previous_button, button_look{icon: "previous", is_disabled: !has_previous})
-		})
-		add(func(gtx layout.Context) layout.Dimensions {
-			return gui.kit.button(gtx, &gui.next_button, button_look{icon: "next", is_disabled: !has_next})
-		})
-		add_gap(ui_gap_dp)
-		add(func(gtx layout.Context) layout.Dimensions {
-			return gui.kit.button(gtx, &gui.here_button, button_look{
-				icon: "when_was_i_here", label: "When was I here", is_selected: gui.is_here(),
-			})
-		})
-		add_gap(ui_gap_dp)
-		add(gui.layout_tool_buttons)
-		add_gap(ui_wide_gap_dp)
-		add(gui.kit.label_widget(gui.describe_view(), theme.text))
-		add_gap(ui_wide_gap_dp)
-	} else {
-		add_gap(ui_padding_dp)
+		children = append(children,
+			layout.Rigid(gui.kit.label_widget(gui.describe_view(), theme.text)),
+			layout.Rigid(layout.Spacer{Width: ui_wide_gap_dp}.Layout),
+		)
 	}
 	children = append(children, layout.Flexed(1, gui.layout_status))
-	if gui.current != nil {
-		add(gui.layout_save_buttons)
-		add_gap(ui_gap_dp)
-	}
-	add(func(gtx layout.Context) layout.Dimensions {
-		gtx.Constraints = layout.Exact(image.Pt(gtx.Dp(go_to_width_dp), size.Y-2*gtx.Dp(5)))
-		return gui.kit.text_field(gtx, &gui.go_to_field, "Go to latitude, longitude", gui.go_to_problem)
-	})
-	add_gap(ui_padding_dp)
 
-	gtx.Constraints.Min = image.Pt(size.X, size.Y-one_dp(gtx))
-	gtx.Constraints.Max = gtx.Constraints.Min
+	gtx.Constraints = layout.Exact(image.Pt(size.X, size.Y-one_dp(gtx)))
 	layout.Flex{Alignment: layout.Middle}.Layout(gtx, children...)
 	return layout.Dimensions{Size: size}
+}
+
+// layout_separator is a vertical line between groups of buttons.
+func (gui *editor) layout_separator(gtx layout.Context) layout.Dimensions {
+	gap := gtx.Dp(ui_gap_dp)
+	width := one_dp(gtx)
+	height := gtx.Dp(toolbar_separator_dp)
+	fill(gtx, image.Rect(gap, 0, gap+width, height), theme.border)
+	return layout.Dimensions{Size: image.Pt(2*gap+width, height)}
 }
 
 // describe_view says what is showing, such as a day or a range of times.
@@ -680,32 +623,8 @@ func (gui *editor) layout_status(gtx layout.Context) layout.Dimensions {
 		message = "Every point in this range is hidden or erased."
 	case len(gui.shown) == 0:
 		message = "There are no points in this range."
+	case gui.has_unsaved():
+		message = format_changes(gui.edits.unsaved_count()) + " not saved"
 	}
 	return gui.kit.label(gtx, message, value)
-}
-
-func (gui *editor) submit_go_to() {
-	lat, lon, ok := parse_coordinates(gui.go_to_field.Text())
-	gui.go_to_problem = !ok
-	if ok {
-		gui.view.camera.go_to(lat, lon)
-	}
-}
-
-// parse_coordinates accepts a latitude and longitude separated by a comma, a
-// slash or a space.
-func parse_coordinates(text string) (lat float64, lon float64, ok bool) {
-	parts := strings.FieldsFunc(text, func(character rune) bool {
-		return character == ',' || character == '/' || unicode.IsSpace(character)
-	})
-	if len(parts) != 2 {
-		return 0, 0, false
-	}
-	lat, lat_error := strconv.ParseFloat(parts[0], 64)
-	lon, lon_error := strconv.ParseFloat(parts[1], 64)
-	// This is written so that NaN is refused too.
-	if lat_error != nil || lon_error != nil || !(math.Abs(lat) <= 90) || !(math.Abs(lon) <= 180) {
-		return 0, 0, false
-	}
-	return lat, lon, true
 }

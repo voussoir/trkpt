@@ -286,6 +286,13 @@ func (gui *editor) layout_timeline_panel(gtx layout.Context) layout.Dimensions {
 // layout_timeline_header has the range of times, and the time zone.
 func (gui *editor) layout_timeline_header(gtx layout.Context) layout.Dimensions {
 	gui.handle_time_fields(gtx)
+	for gui.zone_button.Clicked(gtx) {
+		if gui.panels.is_visible(panel_time_zone) {
+			gui.panels.hide(panel_time_zone)
+		} else {
+			gui.show_time_zones()
+		}
+	}
 	size := gtx.Constraints.Max
 	if gui.current == nil {
 		return layout.Dimensions{Size: size}

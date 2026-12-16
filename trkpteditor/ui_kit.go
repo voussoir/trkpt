@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"slices"
 	"strconv"
 
 	"gioui.org/f32"
@@ -46,7 +47,7 @@ func new_ui_kit(shaper *text.Shaper) *ui_kit {
 	kit.style.Shaper = shaper
 	kit.style.TextSize = ui_text_size
 	for _, name := range []string{
-		"end_here", "eraser", "export", "homepoint", "isolate_segment", "lock", "save", "start_here",
+		"end_here", "eraser", "export", "homepoint", "isolate_segment", "lock", "start_here",
 		"undo", "when_was_i_here",
 	} {
 		kit.icons[name] = must_load_icon(name)
@@ -62,6 +63,7 @@ func new_ui_kit(shaper *text.Shaper) *ui_kit {
 		"previous":  icons.NavigationChevronLeft,
 		"redo":      icons.ContentRedo,
 		"restore":   icons.ImageBrush,
+		"save":      icons.ContentSave,
 		"unchecked": icons.ToggleCheckBoxOutlineBlank,
 		"unlocked":  icons.ActionLockOpen,
 		"visible":   icons.ActionVisibility,
@@ -189,6 +191,11 @@ type button_look struct {
 	icon  string
 	label string
 
+	// Whether the icon is at the right of the label.
+	is_icon_last bool
+	// Otherwise, a label begins at the left.
+	is_centered bool
+
 	is_disabled bool
 	// A selected button stays highlighted.
 	is_selected bool
@@ -227,6 +234,9 @@ func (kit *ui_kit) button(gtx layout.Context, clickable *widget.Clickable, look 
 			if look.label != "" {
 				children = append(children, layout.Rigid(kit.label_widget(look.label, value)))
 			}
+			if look.is_icon_last {
+				slices.Reverse(children)
+			}
 			return layout.Flex{Alignment: layout.Middle}.Layout(gtx, children...)
 		})
 		contents := recorder.Stop()
@@ -238,7 +248,7 @@ func (kit *ui_kit) button(gtx layout.Context, clickable *widget.Clickable, look 
 			fill(gtx, image.Rectangle{Max: size}, theme.hover)
 		}
 		offset := image.Pt((size.X-dimensions.Size.X)/2, (size.Y-dimensions.Size.Y)/2)
-		if look.label != "" {
+		if look.label != "" && !look.is_centered {
 			offset.X = 0
 		}
 		defer op.Offset(offset).Push(gtx.Ops).Pop()

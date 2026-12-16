@@ -299,7 +299,11 @@ func TestToolKeys(t *testing.T) {
 	}
 
 	// Typing a name must not choose tools.
-	tester.click(1000-60, toolbar_height_dp/2)
+	top := 600 - tester.gui.panels.dock_size(&tester.gui.panels.bottom)
+	tester.click(120, float32(top+panel_title_dp/2))
+	if !tester.router.Source().Focused(&tester.gui.timeline.start_field.editor) {
+		t.Fatal("the text field does not have the focus")
+	}
 	tester.press_key("E")
 	if view.tool != tool_move {
 		t.Error("typing in a text field chose the eraser")

@@ -5,8 +5,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"gioui.org/io/key"
 )
 
 type placed_point struct {
@@ -310,35 +308,6 @@ func TestTrackStats(t *testing.T) {
 	}
 	if !close_to(stats.speed(), 2*1111.95/120, 0.1) {
 		t.Errorf("the speed is %v", stats.speed())
-	}
-}
-
-func TestParseCoordinates(t *testing.T) {
-	for text, want := range map[string][2]float64{
-		"34.1, -117.7": {34.1, -117.7}, "34.1/-117.7": {34.1, -117.7}, " -5 10 ": {-5, 10},
-	} {
-		lat, lon, ok := parse_coordinates(text)
-		if !ok || lat != want[0] || lon != want[1] {
-			t.Errorf("%q became %v, %v, %v", text, lat, lon, ok)
-		}
-	}
-	for _, text := range []string{"", "34.1", "1,2,3", "91,0", "0,181", "NaN,0", "here, there"} {
-		if _, _, ok := parse_coordinates(text); ok {
-			t.Errorf("%q was accepted", text)
-		}
-	}
-}
-
-func TestGoToField(t *testing.T) {
-	tester := here_tester(t)
-	tester.click(1000-100, toolbar_height_dp/2)
-	tester.gui.go_to_field.SetText("41/11")
-	tester.router.Queue(key.Event{Name: key.NameReturn, State: key.Press})
-	tester.frame()
-	tester.frame()
-	lat, lon := lat_lon_from_world(tester.gui.view.camera.center)
-	if !close_to(lat, 41, 1e-6) || !close_to(lon, 11, 1e-6) {
-		t.Errorf("the map went to %v, %v", lat, lon)
 	}
 }
 

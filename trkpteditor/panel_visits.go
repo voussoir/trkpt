@@ -184,13 +184,37 @@ func (gui *editor) handle_visits(gtx layout.Context) {
 func (gui *editor) layout_visits_panel(gtx layout.Context) layout.Dimensions {
 	gui.handle_visits(gtx)
 	gui.update_visit_rows()
+	size := gtx.Constraints.Max
+	top := gtx.Dp(pinned_row_dp)
+	place(gtx, image.Rect(0, 0, size.X, top), gui.layout_here_button)
+	place(gtx, image.Rect(0, top, size.X, size.Y), gui.layout_visit_list)
+	return layout.Dimensions{Size: size}
+}
+
+func (gui *editor) layout_here_button(gtx layout.Context) layout.Dimensions {
+	for gui.here_button.Clicked(gtx) {
+		gui.when_was_i_here()
+	}
+	size := gtx.Constraints.Max
+	line := one_dp(gtx)
+	place(gtx, image.Rect(0, 0, size.X, size.Y-line), func(gtx layout.Context) layout.Dimensions {
+		return gui.kit.button(gtx, &gui.here_button, button_look{
+			icon: "when_was_i_here", label: "When was I here",
+			is_centered: true, is_selected: gui.is_here(), is_disabled: gui.current == nil,
+		})
+	})
+	fill(gtx, image.Rect(0, size.Y-line, size.X, size.Y), theme.border)
+	return layout.Dimensions{Size: size}
+}
+
+func (gui *editor) layout_visit_list(gtx layout.Context) layout.Dimensions {
 	panel := &gui.visits
 	size := gtx.Constraints.Max
 	if panel.here == nil {
 		layout.UniformInset(ui_padding_dp).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			return gui.kit.sized_label(
 				gtx,
-				"Move the map to a place and press \"When was I here\" to list every visit.",
+				"Move the map to a place and press the button above to list every visit.",
 				theme.text_faded, ui_text_size, 0,
 			)
 		})

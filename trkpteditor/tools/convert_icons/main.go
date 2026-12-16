@@ -38,7 +38,6 @@ var icon_names = map[string]string{
 	"interpolate":     "ic_interpolate_24dp",
 	"isolate_segment": "ic_timeline_24dp",
 	"lock":            "ic_lock_24dp",
-	"save":            "ic_save_24dp",
 	"selected_point":  "ic_marker_location_fuchsia_24dp",
 	"smartphone":      "ic_smartphone_24dp",
 	"start_here":      "ic_start_here_24dp",

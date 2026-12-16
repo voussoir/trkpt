@@ -34,7 +34,7 @@ Not included: importing GPX, recording, merging databases, upgrading database sc
 ## Layout
 
 - **Menu bar:** **File** contains Open, Save, Export to GPX and Quit. On a Mac, Quit is in the menu named after the program. **Edit** contains Undo, Redo and the tools. **View** shows or hides each panel and switches between light and dark. It also has Zoom in, Zoom out and Fit track.
-- **Toolbar:** previous and next day, When was I here, a description of what's showing, and a field for going to coordinates. It also has the tools, Undo, Redo, and Save with the number of unsaved changes. The size of the brush is shown over the map.
+- **Toolbar:** Undo, Redo and Save, then the tools: moving the map, the eraser and the restore brush. After those, it describes what's showing, and has room for messages, such as the number of unsaved changes. The size of the brush is shown over the map.
 - **Center:** the map.
 - **Panels:** Days, Visits, Homepoints, Details and Timeline.
 
@@ -79,6 +79,7 @@ There are two ways to choose points:
 
 When a database is opened, today is loaded. If today has no points, the most recent day that has some is loaded instead, and the date shown makes that clear.
 
+- The previous and next day buttons stay at the top of the Days panel.
 - Click a day to load it, or Shift-click for a span. A range can cross midnight.
 - The timeline shows point density for each device. Scroll to zoom from hours to months, drag the ends to resize the range, or drag the middle to move it.
 - Typed times give exact ranges.
@@ -86,8 +87,8 @@ When a database is opened, today is loaded. If today has no points, the most rec
 
 ### By place: When was I here
 
-1. Move the map to a place, by panning, choosing a homepoint, or entering coordinates.
-2. Press **When was I here**.
+1. Move the map to a place, by panning or choosing a homepoint.
+2. Press **When was I here**, at the top of the Visits panel.
 
 As in trkpt, this shows every point inside the area visible on the map, from any date. The start and end times change to the earliest and latest of those points.
 
@@ -198,7 +199,7 @@ Icons come from the Android app's `res/drawable` folder. They are simple filled 
 | Interpolate, Straighten | `ic_interpolate_24dp`, `ic_straighten_24dp` |
 | Delete, Undo | `ic_delete_24dp`, `ic_undo_24dp` |
 | Zoom in, zoom out | `ic_zoom_in_24dp`, `ic_zoom_out_24dp` |
-| Save, Export to GPX | `ic_save_24dp`, `ic_save_to_storage_24dp` |
+| Export to GPX | `ic_save_to_storage_24dp` |
 | Device, locked | `ic_smartphone_24dp`, `ic_lock_24dp` |
 
 The Android app has no icons for the eraser, restore brush, lasso, show/hide or unlocked, so those need new ones in a matching style. The program's own icon can be made from `trkpt.svg`.

@@ -113,9 +113,10 @@ func (tester *editor_tester) drag(from f32.Point, steps ...f32.Point) {
 }
 
 const (
-	test_toolbar_y  = toolbar_height_dp / 2
-	test_previous_x = 12
-	test_next_x     = 38
+	// The buttons at the top of the Days panel, which is 250 wide.
+	test_day_buttons_y = toolbar_height_dp + panel_title_dp + pinned_row_dp/2
+	test_previous_x    = 60
+	test_next_x        = 190
 )
 
 func TestMenuActions(t *testing.T) {
@@ -205,19 +206,19 @@ func TestChangingDays(t *testing.T) {
 	if tester.title != "trkpt_test.db - trkpteditor" {
 		t.Errorf("the title is %q", tester.title)
 	}
-	tester.click(test_next_x, test_toolbar_y)
+	tester.click(test_next_x, test_day_buttons_y)
 	tester.wait(t)
 	expect(9)
-	tester.click(test_previous_x, test_toolbar_y)
+	tester.click(test_previous_x, test_day_buttons_y)
 	tester.wait(t)
 	expect(4)
-	tester.click(test_previous_x, test_toolbar_y)
+	tester.click(test_previous_x, test_day_buttons_y)
 	tester.wait(t)
 	expect(1)
-	tester.click(test_previous_x, test_toolbar_y)
+	tester.click(test_previous_x, test_day_buttons_y)
 	tester.wait(t)
 	expect(1)
-	tester.click(test_next_x, test_toolbar_y)
+	tester.click(test_next_x, test_day_buttons_y)
 	tester.wait(t)
 	expect(4)
 }

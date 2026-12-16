@@ -305,7 +305,7 @@ func (gui *editor) request_quit() {
 // tools.
 func (gui *editor) is_typing(gtx layout.Context) bool {
 	for _, field := range []*widget.Editor{
-		&gui.go_to_field, &gui.zones.filter,
+		&gui.zones.filter,
 		&gui.timeline.start_field.editor, &gui.timeline.end_field.editor,
 	} {
 		if gtx.Focused(field) {
@@ -406,15 +406,11 @@ func (gui *editor) layout_save_buttons(gtx layout.Context) layout.Dimensions {
 			return gui.kit.button(gtx, clickable, look)
 		})
 	}
-	label := "Save"
-	if count := gui.edits.unsaved_count(); count > 0 {
-		label = "Save " + format_changes(count)
-	}
 	return layout.Flex{Alignment: layout.Middle}.Layout(
 		gtx,
 		button(&controls.undo_button, button_look{icon: "undo", is_disabled: len(gui.edits.undo_steps) == 0}),
 		button(&controls.redo_button, button_look{icon: "redo", is_disabled: len(gui.edits.redo_steps) == 0}),
-		button(&controls.save_button, button_look{icon: "save", label: label, is_disabled: !gui.has_unsaved() || gui.is_saving}),
+		button(&controls.save_button, button_look{icon: "save", is_disabled: !gui.has_unsaved() || gui.is_saving}),
 	)
 }
 
