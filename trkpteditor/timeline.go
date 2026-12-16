@@ -70,6 +70,8 @@ type timeline struct {
 	drag_from   float32
 	drag_times  time_range
 	drag_window time_range
+	// Whether this drag has changed the range yet.
+	has_changed bool
 	last_press  time.Duration
 	has_pressed bool
 	// Where the mouse is, while it is over the graph.
@@ -206,6 +208,7 @@ func (gui *editor) handle_timeline(gtx layout.Context) {
 			line.pointer = moved.PointerID
 			line.drag_from = moved.Position.X
 			line.drag_times = gui.times
+			line.has_changed = false
 			line.drag_window = line.window
 
 		case pointer.Drag:
@@ -286,6 +289,11 @@ func (gui *editor) drag_timeline(x float32) {
 		return
 	}
 	if times != gui.times {
+		// The whole drag is one step to go back from.
+		if !line.has_changed {
+			line.has_changed = true
+			gui.remember()
+		}
 		gui.show_times(times, false)
 	}
 }
@@ -450,6 +458,7 @@ func (gui *editor) submit_time_fields() {
 		valid = false
 	}
 	if valid && times != gui.times {
+		gui.remember()
 		gui.show_times(times, true)
 		line.show(times)
 	}

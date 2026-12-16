@@ -460,8 +460,8 @@ func (gui *editor) isolate_segment() {
 	if !ok || !gui.selection.is_one_segment {
 		return
 	}
-	gui.problem = ""
-	gui.wanted = nil
+	gui.remember()
+	gui.begin_loading()
 	gui.source.open_trip(
 		gui.current.path, device.device_id, device.points[0].time, device.points[len(device.points)-1].time,
 		gui.edits.time_edits(device.device_id),

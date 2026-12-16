@@ -121,6 +121,11 @@ type editor struct {
 	// hasn't finished.
 	before_search time_range
 	searched_from time_range
+	// What can be gone back to, with the latest at the end.
+	history   []shown_state
+	restoring *restored_state
+	// Whether the loader is reading a range of times, which clears the area.
+	is_loading_times bool
 
 	zones       zones_panel
 	zone_button widget.Clickable
@@ -211,8 +216,7 @@ func (gui *editor) show_time_zones() {
 
 // open replaces the open database. Call confirm_unsaved first.
 func (gui *editor) open(path string) {
-	gui.problem = ""
-	gui.wanted = nil
+	gui.begin_loading()
 	gui.is_opening = true
 	gui.source.open_latest(path, gui.location)
 }
@@ -242,6 +246,7 @@ func (gui *editor) load_times(times time_range, should_fit bool) {
 	}
 	gui.problem = ""
 	gui.times = times
+	gui.restoring = nil
 	gui.wanted = &wanted_times{times: times, should_fit: should_fit}
 	gui.refresh_shown()
 }
@@ -254,6 +259,7 @@ func (gui *editor) show_day(chosen day) {
 // narrows or widens it without leaving the area, and only moves the map if that's
 // needed to see what was found.
 func (gui *editor) choose_times(times time_range) {
+	gui.remember()
 	if !gui.is_here() {
 		gui.load_times(times, true)
 		return
@@ -286,8 +292,8 @@ func (gui *editor) show_previous_day() {
 		}
 		return
 	}
-	gui.problem = ""
-	gui.wanted = nil
+	gui.remember()
+	gui.begin_loading()
 	gui.source.open_previous_day(gui.current.path, gui.times.start, gui.hidden_devices(), gui.location)
 }
 
@@ -301,8 +307,8 @@ func (gui *editor) show_next_day() {
 		}
 		return
 	}
-	gui.problem = ""
-	gui.wanted = nil
+	gui.remember()
+	gui.begin_loading()
 	gui.source.open_next_day(gui.current.path, gui.times.end, gui.hidden_devices(), gui.location)
 }
 
@@ -329,6 +335,7 @@ func (gui *editor) handle_loading() {
 	if gui.wanted != nil && gui.current != nil && !gui.source.is_loading() {
 		wanted := gui.wanted
 		gui.wanted = nil
+		gui.is_loading_times = true
 		gui.source.open_times(gui.current.path, wanted.times, wanted.should_fit)
 	}
 }
@@ -336,18 +343,30 @@ func (gui *editor) handle_loading() {
 func (gui *editor) handle_result(result *load_result) {
 	is_opening := gui.is_opening
 	gui.is_opening = false
+	restoring := gui.restoring
+	gui.restoring = nil
+	gui.is_loading_times = false
 	if result.err != nil {
+		if restoring != nil && restoring.is_going_back {
+			// So that it can be tried again.
+			gui.history = append(gui.history, restoring.shown_state)
+		}
 		// Whatever was open before stays open.
 		gui.problem = result.err.Error()
 		if !errors.Is(result.err, err_no_more_days) && gui.current != nil {
-			gui.times = gui.current.times
+			// The range may have been ahead of what was loaded. It can also be a
+			// part of what was found in an area.
+			is_part := gui.times.start >= gui.current.times.start && gui.times.end <= gui.current.times.end
+			if !gui.is_here() || !is_part {
+				gui.times = gui.current.times
+			}
 			gui.refresh_shown()
 		}
 		return
 	}
 
 	gui.view.cancel()
-	if result.view.area != nil && gui.view.tool != tool_restore && !gui.has_remaining(result.view.tracks) {
+	if result.view.area != nil && restoring == nil && gui.view.tool != tool_restore && !gui.has_remaining(result.view.tracks) {
 		gui.problem = "There are no points in this area."
 		return
 	}
@@ -365,6 +384,7 @@ func (gui *editor) handle_result(result *load_result) {
 	if is_new {
 		gui.edits = new_edit_log()
 		gui.devices = nil
+		gui.history = nil
 		gui.deselect()
 		gui.density.start(result.view.path)
 		gui.update_title()
@@ -381,7 +401,10 @@ func (gui *editor) handle_result(result *load_result) {
 	}
 	gui.refresh_homepoints()
 	gui.list_tracks(hidden)
-	if result.view.area != nil {
+	if restoring != nil {
+		gui.times = was_shown
+		gui.finish_restoring(&restoring.shown_state)
+	} else if result.view.area != nil {
 		gui.before_search = gui.searched_from
 		gui.panels.show(panel_tracks)
 		gui.timeline.show(gui.times)
@@ -627,6 +650,7 @@ func (gui *editor) update_menu() {
 	gui.set_menu_checked(menu_restore, gui.view.tool == tool_restore)
 	gui.set_menu_enabled(menu_previous_day, gui.current != nil)
 	gui.set_menu_enabled(menu_next_day, gui.current != nil)
+	gui.set_menu_enabled(menu_back, gui.can_go_back())
 	gui.set_menu_enabled(menu_previous_track, gui.current != nil)
 	gui.set_menu_enabled(menu_next_track, gui.current != nil)
 	gui.set_menu_enabled(menu_when_was_i_here, gui.current != nil)
@@ -674,10 +698,12 @@ func (gui *editor) handle_menu(action menu_action) {
 		gui.begin_pairing(action)
 	case menu_use_start:
 		if first, _ := gui.selection.times(); len(gui.selection.points) > 0 {
+			gui.remember()
 			gui.show_times(time_range{start: first, end: max(gui.times.end, first+1)}, false)
 		}
 	case menu_use_end:
 		if _, last := gui.selection.times(); len(gui.selection.points) > 0 {
+			gui.remember()
 			gui.show_times(time_range{start: min(gui.times.start, last), end: last + 1}, false)
 		}
 	case menu_restore_points:
@@ -702,6 +728,8 @@ func (gui *editor) handle_menu(action menu_action) {
 		gui.show_previous_day()
 	case menu_next_day:
 		gui.show_next_day()
+	case menu_back:
+		gui.go_back()
 	case menu_previous_track:
 		gui.step_track(-1)
 	case menu_next_track:
@@ -760,6 +788,8 @@ func (gui *editor) layout_toolbar(gtx layout.Context) layout.Dimensions {
 
 	children := []layout.FlexChild{
 		layout.Rigid(layout.Spacer{Width: ui_gap_dp}.Layout),
+		layout.Rigid(gui.layout_back_button),
+		layout.Rigid(gui.layout_separator),
 		layout.Rigid(gui.layout_save_buttons),
 		layout.Rigid(gui.layout_separator),
 		layout.Rigid(gui.layout_tool_buttons),

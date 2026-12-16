@@ -30,6 +30,7 @@ type editing_controls struct {
 	restore_button   widget.Clickable
 	lasso_button     widget.Clickable
 	rectangle_button widget.Clickable
+	back_button      widget.Clickable
 	undo_button      widget.Clickable
 	redo_button      widget.Clickable
 	save_button      widget.Clickable
@@ -279,11 +280,6 @@ func (gui *editor) adjust_density_for_unsaved() {
 	}
 }
 
-// reload reads what is showing again, for when it's out of date.
-func (gui *editor) reload() {
-	gui.wanted = &wanted_times{times: gui.times}
-}
-
 func format_changes(count int) string {
 	if count == 1 {
 		return "1 change"
@@ -364,6 +360,7 @@ func (gui *editor) handle_tool_keys(gtx layout.Context) {
 		received, ok := gtx.Event(
 			key.Filter{Name: key.NameSpace},
 			key.Filter{Name: key.NameEscape},
+			key.Filter{Name: key.NameLeftArrow, Required: key.ModAlt},
 			key.Filter{Name: "M"},
 			key.Filter{Name: "E"},
 			key.Filter{Name: "R"},
@@ -401,6 +398,8 @@ func (gui *editor) handle_tool_keys(gtx layout.Context) {
 			}
 		case key.NameDeleteForward, key.NameDeleteBackward:
 			gui.delete_selected()
+		case key.NameLeftArrow:
+			gui.go_back()
 		case "L":
 			gui.set_tool(tool_lasso)
 		case "M":
@@ -437,6 +436,9 @@ func (gui *editor) handle_editing(gtx layout.Context) {
 	for controls.rectangle_button.Clicked(gtx) {
 		gui.set_tool(tool_rectangle)
 	}
+	for controls.back_button.Clicked(gtx) {
+		gui.go_back()
+	}
 	for controls.undo_button.Clicked(gtx) {
 		gui.undo()
 	}
@@ -463,6 +465,10 @@ func (gui *editor) layout_tool_buttons(gtx layout.Context) layout.Dimensions {
 		button(&controls.restore_button, "restore", tool_restore),
 		button(&controls.eraser_button, "eraser", tool_eraser),
 	)
+}
+
+func (gui *editor) layout_back_button(gtx layout.Context) layout.Dimensions {
+	return gui.kit.button(gtx, &gui.controls.back_button, button_look{icon: "back", is_disabled: !gui.can_go_back()})
 }
 
 func (gui *editor) layout_save_buttons(gtx layout.Context) layout.Dimensions {

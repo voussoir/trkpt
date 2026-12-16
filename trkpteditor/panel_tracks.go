@@ -88,8 +88,8 @@ func (gui *editor) when_was_i_here() {
 	if gui.current == nil {
 		return
 	}
-	gui.problem = ""
-	gui.wanted = nil
+	gui.remember()
+	gui.begin_loading()
 	gui.searched_from = gui.times
 	if gui.is_every_day_here() {
 		gui.searched_from = gui.before_search
@@ -119,6 +119,7 @@ func (gui *editor) clear_area() {
 	if gui.is_every_day_here() {
 		times = gui.before_search
 	}
+	gui.remember()
 	before := gui.times
 	gui.load_times(times, false)
 	gui.show_on_timeline(times, before)

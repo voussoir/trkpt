@@ -1,7 +1,7 @@
 trkpteditor design
 ==================
 
-Status: milestones 1 to 5 are done, and 6 is nearly done. See [Milestones](#milestones).
+Status: milestones 1 to 6 are done. See [Milestones](#milestones).
 
 trkpteditor is a desktop viewer and editor for trkpt databases. It shows recorded tracks on a map, lets you choose what to view by time or by place, and lets you edit trackpoints and homepoints. It can also export what you're viewing to GPX.
 
@@ -34,7 +34,7 @@ Not included: importing GPX, recording, merging databases, upgrading database sc
 ## Layout
 
 - **Menu bar:** **File** contains Open, Save, Export to GPX and Quit. On a Mac, Quit is in the menu named after the program. **Edit** contains Undo, Redo and the tools. **View** shows or hides each panel and switches between light and dark. It also has Zoom in, Zoom out and Fit track.
-- **Toolbar:** Undo, Redo and Save, then the tools: Select, the rectangle, the lasso, the restore brush and the eraser. After those, there's room for messages, such as the number of unsaved changes. The version number is at the right end. The size of the brush is shown over the map.
+- **Toolbar:** Back, then Undo, Redo and Save, then the tools: Select, the rectangle, the lasso, the restore brush and the eraser. After those, there's room for messages, such as the number of unsaved changes. The version number is at the right end. The size of the brush is shown over the map.
 - **Center:** the map.
 - **Panels:** Days, Tracks, Homepoints, Details and Timeline.
 
@@ -142,7 +142,16 @@ The area is outlined and stays fixed while you pan. It only changes when you pre
 
 **Clearing the area.** The X shows everything within the range of times again, without moving the map. If the range is still the one that was found by the search, it goes back to the one from before. Otherwise, a place that's visited often would load almost the whole database. In a test database, the ranges found at 6 of 7 homepoints contained 77 to 100% of all the points.
 
-Changing what's shown never discards unsaved edits.
+### Going back
+
+**Back**, at the left of the toolbar, returns to what was showing before, like in a web browser. Alt+Left does the same. It restores the range of times, the area, the ticks and the position of the map. The last 50 steps are remembered until another database is opened.
+
+- **These are steps:** choosing a day, **When was I here**, clearing the area, **Isolate segment**, **Use as start** and **Use as end**, typing a time, and each drag on the timeline.
+- **These aren't:** ticks, the eyes of the devices, and moving the map. Back never changes the eyes, because they can be reversed with one click.
+
+For example, after searching a place, choosing a day, and clearing the area to see that whole day, going back twice returns to the results of the search.
+
+Back doesn't affect edits, which have Undo. Changing what's shown never discards unsaved edits.
 
 ### Example: cleaning up a cloud
 
@@ -335,5 +344,5 @@ A crash loses unsaved edits. A crash during a save doesn't leave it half done, b
 3. **Eraser and saving (done).** Eraser, restore brush, undo and Save.
 4. **Remaining editing (done).** Homepoint editing, select, drag, lasso, interpolate, straighten and isolate.
 5. **One selection (done).** The same selection for every tool, described by the Details panel, and dragging several points.
-6. **Choices and results.** Days, When was I here and devices choose what to view, and one list has the results. Back returns to earlier choices.
+6. **Choices and results (done).** Days, When was I here and devices choose what to view, and one list has the results. Back returns to earlier choices.
 7. **Later ideas.** Automatic cloud detection, removing old points inside homepoints, a heatmap for very large ranges, and crash recovery.

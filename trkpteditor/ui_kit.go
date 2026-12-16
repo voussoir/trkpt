@@ -56,6 +56,7 @@ func new_ui_kit(shaper *text.Shaper) *ui_kit {
 	// The Android app has no icons for these. They come from the same set of
 	// Material icons as many of the others.
 	for name, data := range map[string][]byte{
+		"back":      icons.NavigationArrowBack,
 		"checked":   icons.ToggleCheckBox,
 		"close":     icons.NavigationClose,
 		"hidden":    icons.ActionVisibilityOff,

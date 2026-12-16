@@ -48,6 +48,7 @@ const (
 	menu_use_end
 	menu_isolate
 	menu_restore_points
+	menu_back
 )
 
 // menu_panels are the items that show and hide panels.
@@ -116,6 +117,7 @@ func application_menus(include_quit bool) []menu {
 		{action: menu_zoom_out, label: "Zoom &out", shortcut: "-"},
 		{action: menu_fit_track, label: "&Fit track", shortcut: "0"},
 		menu_separator,
+		{action: menu_back, label: "&Back (Alt+Left)"},
 		{action: menu_previous_day, label: "Previous da&y"},
 		{action: menu_next_day, label: "Ne&xt day"},
 		{action: menu_previous_track, label: "&Previous track", shortcut: "["},
