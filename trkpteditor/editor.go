@@ -674,7 +674,12 @@ func (gui *editor) layout_toolbar(gtx layout.Context) layout.Dimensions {
 			layout.Rigid(layout.Spacer{Width: ui_wide_gap_dp}.Layout),
 		)
 	}
-	children = append(children, layout.Flexed(1, gui.layout_status))
+	children = append(children,
+		layout.Flexed(1, gui.layout_status),
+		layout.Rigid(layout.Spacer{Width: ui_wide_gap_dp}.Layout),
+		layout.Rigid(gui.kit.label_widget("v"+VERSION, theme.text_faded)),
+		layout.Rigid(layout.Spacer{Width: ui_wide_gap_dp}.Layout),
+	)
 
 	gtx.Constraints = layout.Exact(image.Pt(size.X, size.Y-one_dp(gtx)))
 	layout.Flex{Alignment: layout.Middle}.Layout(gtx, children...)

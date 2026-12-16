@@ -34,7 +34,7 @@ Not included: importing GPX, recording, merging databases, upgrading database sc
 ## Layout
 
 - **Menu bar:** **File** contains Open, Save, Export to GPX and Quit. On a Mac, Quit is in the menu named after the program. **Edit** contains Undo, Redo and the tools. **View** shows or hides each panel and switches between light and dark. It also has Zoom in, Zoom out and Fit track.
-- **Toolbar:** Undo, Redo and Save, then the tools: moving the map, the eraser, the restore brush and the lasso. After those, it describes what's showing, and has room for messages, such as the number of unsaved changes. The size of the brush is shown over the map.
+- **Toolbar:** Undo, Redo and Save, then the tools: moving the map, the eraser, the restore brush and the lasso. After those, it describes what's showing, and has room for messages, such as the number of unsaved changes. The version number is at the right end. The size of the brush is shown over the map.
 - **Center:** the map.
 - **Panels:** Days, Visits, Homepoints, Details and Timeline.
 
