@@ -17,7 +17,18 @@ const (
 	menu_zoom_in
 	menu_zoom_out
 	menu_fit_track
+	menu_previous_day
+	menu_next_day
+	menu_hide_panels
+	menu_devices
+	menu_days
 )
+
+// menu_panels are the items that show and hide panels.
+var menu_panels = map[menu_action]panel_id{
+	menu_devices: panel_devices,
+	menu_days:    panel_days,
+}
 
 type menu_item struct {
 	action menu_action
@@ -26,6 +37,13 @@ type menu_item struct {
 	label string
 	// The shortcut is used with Ctrl, or with Cmd on a Mac.
 	shortcut key.Name
+}
+
+// menu_separator is a line between items.
+var menu_separator = menu_item{}
+
+func (item menu_item) is_separator() bool {
+	return item.action == 0
 }
 
 type menu struct {
@@ -40,12 +58,19 @@ func application_menus(include_quit bool) []menu {
 		{action: menu_open, label: "&Open...", shortcut: "O"},
 	}}
 	if include_quit {
-		file.items = append(file.items, menu_item{action: menu_quit, label: "&Quit", shortcut: "Q"})
+		file.items = append(file.items, menu_separator, menu_item{action: menu_quit, label: "&Quit", shortcut: "Q"})
 	}
 	view := menu{title: "&View", items: []menu_item{
 		{action: menu_zoom_in, label: "Zoom &in", shortcut: "+"},
 		{action: menu_zoom_out, label: "Zoom &out", shortcut: "-"},
 		{action: menu_fit_track, label: "&Fit track", shortcut: "0"},
+		menu_separator,
+		{action: menu_previous_day, label: "&Previous day", shortcut: "["},
+		{action: menu_next_day, label: "&Next day", shortcut: "]"},
+		menu_separator,
+		{action: menu_devices, label: "&Devices"},
+		{action: menu_days, label: "Da&ys"},
+		{action: menu_hide_panels, label: "&Hide panels", shortcut: "\\"},
 	}}
 	return []menu{file, view}
 }

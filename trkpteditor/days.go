@@ -19,15 +19,51 @@ func day_from_milliseconds(milliseconds int64, location *time.Location) day {
 	return day_from_time(time.UnixMilli(milliseconds).In(location))
 }
 
-// time_range returns the start of this day and the start of the next one, in
-// milliseconds. The next day is found by date rather than by adding 24 hours,
-// because days are 23 or 25 hours long when daylight saving time changes.
-func (value day) time_range(location *time.Location) (start int64, end int64) {
-	start_time := time.Date(value.year, value.month, value.date, 0, 0, 0, 0, location)
-	end_time := time.Date(value.year, value.month, value.date+1, 0, 0, 0, 0, location)
-	return start_time.UnixMilli(), end_time.UnixMilli()
+// times returns the whole of the day. The next day is found by date rather than
+// by adding 24 hours, because days are 23 or 25 hours long when daylight saving
+// time changes.
+func (value day) times(location *time.Location) time_range {
+	start := time.Date(value.year, value.month, value.date, 0, 0, 0, 0, location)
+	end := time.Date(value.year, value.month, value.date+1, 0, 0, 0, 0, location)
+	return time_range{start: start.UnixMilli(), end: end.UnixMilli()}
+}
+
+func (value day) before(other day) bool {
+	if value.year != other.year {
+		return value.year < other.year
+	}
+	if value.month != other.month {
+		return value.month < other.month
+	}
+	return value.date < other.date
 }
 
 func (value day) String() string {
-	return time.Date(value.year, value.month, value.date, 0, 0, 0, 0, time.UTC).Format("Mon 2 Jan 2006")
+	return time.Date(value.year, value.month, value.date, 0, 0, 0, 0, time.UTC).Format(date_format)
+}
+
+const (
+	date_format      = "Mon 2 Jan 2006"
+	date_time_format = "Mon 2 Jan 2006 15:04"
+)
+
+// describe_times names whole days by their dates, and other ranges by their
+// first and last times.
+func describe_times(times time_range, location *time.Location) string {
+	start := time.UnixMilli(times.start).In(location)
+	end := time.UnixMilli(times.end).In(location)
+	first := day_from_time(start)
+	// The range doesn't include its end, so midnight belongs to the day before.
+	last := day_from_milliseconds(times.end-1, location)
+
+	if first.times(location).start == times.start && last.times(location).end == times.end {
+		if first == last {
+			return first.String()
+		}
+		return first.String() + " to " + last.String()
+	}
+	if first == last {
+		return start.Format(date_time_format) + " to " + end.Format("15:04")
+	}
+	return start.Format(date_time_format) + " to " + end.Format(date_time_format)
 }

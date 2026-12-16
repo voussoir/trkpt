@@ -74,6 +74,7 @@ type tile_store struct {
 	wanted    []tile_key
 	frame     uint64
 	problem   string
+	inverted  bool
 
 	context context.Context
 	cancel  context.CancelFunc
@@ -120,6 +121,19 @@ func (store *tile_store) close() {
 	store.mutex.Unlock()
 	store.cancel()
 	store.workers.Wait()
+}
+
+// set_inverted swaps between light and dark tiles. They are read again from the
+// disk cache.
+func (store *tile_store) set_inverted(inverted bool) {
+	store.mutex.Lock()
+	defer store.mutex.Unlock()
+	if store.inverted == inverted {
+		return
+	}
+	store.inverted = inverted
+	clear(store.tiles)
+	store.condition.Broadcast()
 }
 
 // begin_frame must be called before the get calls for each frame.
@@ -203,7 +217,7 @@ func (store *tile_store) load(key tile_key) {
 	downloaded, err := store.download(key)
 	if err != nil && cached != nil {
 		// An old tile is better than none. It will be refreshed another time.
-		store.finish(key, cached, nil, false)
+		store.stop_loading(key)
 		return
 	}
 	store.finish(key, downloaded, err, false)
@@ -213,6 +227,9 @@ func (store *tile_store) load(key tile_key) {
 // copy is on its way.
 func (store *tile_store) finish(key tile_key, decoded *image.RGBA, err error, still_loading bool) {
 	store.mutex.Lock()
+	if err == nil && store.inverted {
+		invert_colors(decoded)
+	}
 	if !still_loading {
 		delete(store.loading, key)
 	}
@@ -233,6 +250,12 @@ func (store *tile_store) finish(key tile_key, decoded *image.RGBA, err error, st
 	if !closed {
 		store.changed()
 	}
+}
+
+func (store *tile_store) stop_loading(key tile_key) {
+	store.mutex.Lock()
+	defer store.mutex.Unlock()
+	delete(store.loading, key)
 }
 
 func (store *tile_store) retry() {
@@ -385,6 +408,14 @@ func tile_freshness(header http.Header) time.Duration {
 		}
 	}
 	return default_tile_freshness
+}
+
+func invert_colors(picture *image.RGBA) {
+	for index := range picture.Pix {
+		if index%4 != 3 {
+			picture.Pix[index] = 0xff - picture.Pix[index]
+		}
+	}
 }
 
 func decode_tile(data []byte) (*image.RGBA, error) {

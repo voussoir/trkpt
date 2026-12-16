@@ -8,7 +8,6 @@ import (
 	"log"
 	"os"
 	"sync/atomic"
-	"time"
 
 	"gioui.org/app"
 	"gioui.org/font/gofont"
@@ -45,15 +44,18 @@ func run(path string) error {
 
 	tiles := new_tile_store(default_tile_url, default_tile_cache_folder(), window.Invalidate)
 	defer tiles.close()
-	source := new_loader(time.Local, window.Invalidate)
+	source := new_loader(window.Invalidate)
 	defer source.close()
+	density := new_density_index(window.Invalidate)
+	defer density.close()
 	shaper := text.NewShaper(text.WithCollection(gofont.Collection()))
 
-	gui := new_editor(new_map_view(tiles, shaper), source, shaper)
+	gui := new_editor(new_map_view(tiles, shaper), source, density, shaper)
 	gui.quit = func() { window.Perform(system.ActionClose) }
 	menu_bar := new_native_menu(window)
 	gui.set_title = menu_bar.set_title
 	gui.set_menu_enabled = menu_bar.set_enabled
+	gui.set_menu_checked = menu_bar.set_checked
 	gui.handle_shortcuts = !menus_handle_shortcuts
 
 	chooser := new_file_chooser(window)

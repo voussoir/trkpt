@@ -18,7 +18,9 @@ const (
 
 	mf_string     = 0x0000
 	mf_grayed     = 0x0001
+	mf_checked    = 0x0008
 	mf_popup      = 0x0010
+	mf_separator  = 0x0800
 	wm_command    = 0x0111
 	wm_syskeydown = 0x0104
 	wm_syskeyup   = 0x0105
@@ -29,6 +31,7 @@ var (
 	user32              = windows.NewLazySystemDLL("user32.dll")
 	append_menu         = user32.NewProc("AppendMenuW")
 	call_window_proc    = user32.NewProc("CallWindowProcW")
+	check_menu_item     = user32.NewProc("CheckMenuItem")
 	create_menu         = user32.NewProc("CreateMenu")
 	create_popup_menu   = user32.NewProc("CreatePopupMenu")
 	def_window_proc     = user32.NewProc("DefWindowProcW")
@@ -48,6 +51,7 @@ type native_menu struct {
 	hwnd    uintptr
 	bar     uintptr
 	enabled map[menu_action]bool
+	checked map[menu_action]bool
 }
 
 func new_native_menu(window *app.Window) *native_menu {
@@ -55,6 +59,7 @@ func new_native_menu(window *app.Window) *native_menu {
 		menu_queue: menu_queue{changed: window.Invalidate},
 		window:     window,
 		enabled:    make(map[menu_action]bool),
+		checked:    make(map[menu_action]bool),
 	}
 }
 
@@ -91,6 +96,10 @@ func (bar *native_menu) install() {
 			continue
 		}
 		for _, item := range contents.items {
+			if item.is_separator() {
+				append_menu.Call(popup, mf_separator, 0, 0)
+				continue
+			}
 			append_menu_text(popup, mf_string, uintptr(item.action), item.windows_label())
 		}
 		append_menu_text(handle, mf_string|mf_popup, popup, contents.title)
@@ -129,6 +138,18 @@ func (bar *native_menu) set_enabled(action menu_action, enabled bool) {
 		flags = mf_grayed
 	}
 	bar.window.Run(func() { enable_menu_item.Call(bar.bar, uintptr(action), flags) })
+}
+
+func (bar *native_menu) set_checked(action menu_action, checked bool) {
+	if bar.bar == 0 || bar.checked[action] == checked {
+		return
+	}
+	bar.checked[action] = checked
+	flags := uintptr(0)
+	if checked {
+		flags = mf_checked
+	}
+	bar.window.Run(func() { check_menu_item.Call(bar.bar, uintptr(action), flags) })
 }
 
 // set_title avoids Gio's own title option. Gio sets the size of the window again

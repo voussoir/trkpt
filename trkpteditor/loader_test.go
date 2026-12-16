@@ -57,11 +57,11 @@ func wait_for_result(t *testing.T, source *loader) *load_result {
 	return result
 }
 
-func load_latest(t *testing.T, path string, now time.Time) (*day_view, error) {
+func load_latest(t *testing.T, path string, now time.Time) (*loaded_view, error) {
 	t.Helper()
-	source := new_loader(now.Location(), func() {})
+	source := new_loader(func() {})
 	source.now = func() time.Time { return now }
-	source.open_latest(path)
+	source.open_latest(path, now.Location())
 	result := wait_for_result(t, source)
 	return result.view, result.err
 }
@@ -74,21 +74,19 @@ func TestOpensTodayIfItHasPoints(t *testing.T) {
 		{"tablet", time.Date(2026, 12, 15, 23, 59, 59, 0, location), 5, 0},
 		{"phone", time.Date(2026, 12, 16, 0, 0, 0, 0, location), 5, 0},
 	})
-	view, err := load_latest(t, path, time.Date(2026, 12, 15, 12, 0, 0, 0, location))
+	now := time.Date(2026, 12, 15, 12, 0, 0, 0, location)
+	view, err := load_latest(t, path, now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if view.day != (day{2026, time.December, 15}) {
-		t.Errorf("opened %v", view.day)
+	if view.times != (day{2026, time.December, 15}).times(now.Location()) {
+		t.Errorf("opened %v", describe_times(view.times, now.Location()))
 	}
 	if len(view.tracks) != 2 || len(view.tracks[0].points) != 1 || len(view.tracks[1].points) != 1 {
 		t.Errorf("midnight was handled wrongly: %+v", view.tracks)
 	}
-	if !view.has_previous || view.previous_day != (day{2026, time.December, 14}) {
-		t.Errorf("the previous day is %v, %v", view.previous_day, view.has_previous)
-	}
-	if !view.has_next || view.next_day != (day{2026, time.December, 16}) {
-		t.Errorf("the next day is %v, %v", view.next_day, view.has_next)
+	if !view.has_previous || !view.has_next {
+		t.Errorf("has previous is %v, and has next is %v", view.has_previous, view.has_next)
 	}
 }
 
@@ -102,18 +100,16 @@ func TestOpensLatestVisibleDayIfTodayIsEmpty(t *testing.T) {
 		{"a", time.Date(2026, 11, 7, 9, 0, 0, 0, location), 5, 1},
 		{"a", time.Date(2026, 11, 8, 9, 0, 0, 0, location), nil, 0},
 	})
-	view, err := load_latest(t, path, time.Date(2026, 12, 15, 12, 0, 0, 0, location))
+	now := time.Date(2026, 12, 15, 12, 0, 0, 0, location)
+	view, err := load_latest(t, path, now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if view.day != (day{2026, time.November, 5}) {
-		t.Errorf("opened %v", view.day)
+	if view.times != (day{2026, time.November, 5}).times(now.Location()) {
+		t.Errorf("opened %v", describe_times(view.times, now.Location()))
 	}
-	if view.has_next {
-		t.Errorf("found a next day, %v, with no visible points", view.next_day)
-	}
-	if view.previous_day != (day{2026, time.November, 2}) {
-		t.Errorf("the previous day is %v", view.previous_day)
+	if view.has_next || !view.has_previous {
+		t.Errorf("has previous is %v, and has next is %v", view.has_previous, view.has_next)
 	}
 	// "b" keeps the second color even though "a" has no points that day.
 	if len(view.tracks) != 1 || view.tracks[0].device_index != 1 {
@@ -125,12 +121,13 @@ func TestOpensPointsFromTheFuture(t *testing.T) {
 	path := database_with_points(t, []test_point{
 		{"phone", time.Date(2099, 1, 1, 9, 0, 0, 0, time.UTC), 5, 0},
 	})
-	view, err := load_latest(t, path, time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC))
+	now := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
+	view, err := load_latest(t, path, now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if view.day != (day{2099, time.January, 1}) {
-		t.Errorf("opened %v", view.day)
+	if view.times != (day{2099, time.January, 1}).times(now.Location()) {
+		t.Errorf("opened %v", describe_times(view.times, now.Location()))
 	}
 }
 
@@ -153,11 +150,11 @@ func TestDaysFollowDaylightSavingTime(t *testing.T) {
 		{day{2026, time.November, 1}, 25},
 		{day{2026, time.December, 31}, 24},
 	} {
-		start, end := example.day.time_range(location)
-		if hours := (end - start) / 3600000; hours != example.hours {
+		times := example.day.times(location)
+		if hours := (times.end - times.start) / 3600000; hours != example.hours {
 			t.Errorf("%v is %d hours long, want %d", example.day, hours, example.hours)
 		}
-		if day_from_milliseconds(start, location) != example.day || day_from_milliseconds(end-1, location) != example.day {
+		if day_from_milliseconds(times.start, location) != example.day || day_from_milliseconds(times.end-1, location) != example.day {
 			t.Errorf("the ends of %v are on other days", example.day)
 		}
 	}
@@ -205,22 +202,23 @@ func TestDayQueriesUseTheIndex(t *testing.T) {
 func TestOnlyTheNewestLoadIsReported(t *testing.T) {
 	now := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
 	path := database_with_points(t, []test_point{{"phone", now, 5, 0}})
-	source := new_loader(time.UTC, func() {})
+	source := new_loader(func() {})
 
 	begun := make(chan struct{})
 	release := make(chan struct{})
 	finished := make(chan struct{})
-	source.start(path, func(context.Context, *sql.DB, []string) (day, error) {
+	source.start(path, func(context.Context, *sql.DB, *loaded_view) error {
 		defer close(finished)
 		close(begun)
 		<-release
-		return day{2000, time.January, 1}, nil
+		return nil
 	})
 	// Otherwise the first load could be abandoned before it gets this far.
 	<-begun
-	source.open_day(path, day{2026, time.December, 15})
+	wanted := day{2026, time.December, 15}.times(time.UTC)
+	source.open_times(path, wanted, false)
 	result := wait_for_result(t, source)
-	if result.err != nil || result.view.day.year != 2026 {
+	if result.err != nil || result.view.times != wanted {
 		t.Fatalf("the result was %+v", result)
 	}
 
@@ -229,5 +227,25 @@ func TestOnlyTheNewestLoadIsReported(t *testing.T) {
 	time.Sleep(50 * time.Millisecond)
 	if late := source.take_result(); late != nil {
 		t.Errorf("the abandoned load was reported: %+v", late)
+	}
+}
+
+func TestDescribeTimes(t *testing.T) {
+	location := must_location(t, "America/Los_Angeles")
+	at := func(date int, hour int, minute int) int64 {
+		return time.Date(2026, 12, date, hour, minute, 0, 0, location).UnixMilli()
+	}
+	for _, example := range []struct {
+		times time_range
+		want  string
+	}{
+		{time_range{at(11, 0, 0), at(12, 0, 0)}, "Fri 11 Dec 2026"},
+		{time_range{at(11, 0, 0), at(14, 0, 0)}, "Fri 11 Dec 2026 to Sun 13 Dec 2026"},
+		{time_range{at(11, 9, 5), at(11, 17, 30)}, "Fri 11 Dec 2026 09:05 to 17:30"},
+		{time_range{at(11, 22, 0), at(12, 3, 0)}, "Fri 11 Dec 2026 22:00 to Sat 12 Dec 2026 03:00"},
+	} {
+		if got := describe_times(example.times, location); got != example.want {
+			t.Errorf("got %q, want %q", got, example.want)
+		}
 	}
 }

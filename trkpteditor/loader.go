@@ -11,16 +11,33 @@ import (
 	"time"
 )
 
-// A day_view is everything needed to show one day of a database.
-type day_view struct {
-	path   string
-	day    day
-	tracks []device_track
+// A time_range is in milliseconds. It includes start but not end.
+type time_range struct {
+	start int64
+	end   int64
+}
 
-	previous_day day
+func (value time_range) contains(time int64) bool {
+	return time >= value.start && time < value.end
+}
+
+// A loaded_view is the result of reading from a database.
+type loaded_view struct {
+	path       string
+	device_ids []string
+	homepoints []homepoint
+	tracks     []device_track
+	times      time_range
+
+	// The area is only set for "When was I here".
+	area *area
+
+	// Whether there are visible points before and after the range.
 	has_previous bool
-	next_day     day
 	has_next     bool
+
+	// Whether the map should move to show the tracks.
+	should_fit bool
 }
 
 // A device_track is the points from one device, in order of time.
@@ -32,12 +49,14 @@ type device_track struct {
 	points       []trkpt
 }
 
-var err_no_points = errors.New("this database has no points to show")
+var (
+	err_no_points    = errors.New("this database has no points to show")
+	err_no_more_days = errors.New("there are no more days in that direction")
+)
 
 // A loader reads from databases in the background. The database is only open
 // while something is being read, so that other programs can replace the file.
 type loader struct {
-	location *time.Location
 	// now is replaced during tests.
 	now func() time.Time
 	// changed is called from another goroutine when loading finishes.
@@ -50,50 +69,199 @@ type loader struct {
 }
 
 type load_result struct {
-	view *day_view
+	view *loaded_view
 	err  error
 }
 
-func new_loader(location *time.Location, changed func()) *loader {
-	return &loader{location: location, now: time.Now, changed: changed}
+func new_loader(changed func()) *loader {
+	return &loader{now: time.Now, changed: changed}
 }
+
+// A load_job reads one thing. The view it is given has the devices filled in.
+type load_job func(ctx context.Context, connection *sql.DB, view *loaded_view) error
 
 // open_latest loads today, or the latest day with points if today has none.
-func (source *loader) open_latest(path string) {
-	source.start(path, func(ctx context.Context, connection *sql.DB, device_ids []string) (day, error) {
-		today := day_from_time(source.now().In(source.location))
-		start, end := today.time_range(source.location)
-		first, found, err := select_time_from(ctx, connection, device_ids, start, default_max_accuracy)
+func (source *loader) open_latest(path string, location *time.Location) {
+	source.start(path, func(ctx context.Context, connection *sql.DB, view *loaded_view) error {
+		chosen, err := source.choose_latest(ctx, connection, view.device_ids, location)
 		if err != nil {
-			return day{}, err
+			return err
 		}
-		if found && first < end {
-			return today, nil
-		}
-
-		latest, found, err := select_time_before(ctx, connection, device_ids, start, default_max_accuracy)
-		if err != nil {
-			return day{}, err
-		}
-		if !found {
-			// A phone with the wrong date could have only recorded points that
-			// appear to be in the future.
-			latest, found, err = select_time_before(ctx, connection, device_ids, math.MaxInt64, default_max_accuracy)
-			if err != nil {
-				return day{}, err
-			}
-		}
-		if !found {
-			return day{}, err_no_points
-		}
-		return day_from_milliseconds(latest, source.location), nil
+		view.should_fit = true
+		return read_times(ctx, connection, view, chosen.times(location))
 	})
 }
 
-func (source *loader) open_day(path string, chosen day) {
-	source.start(path, func(context.Context, *sql.DB, []string) (day, error) {
-		return chosen, nil
+func (source *loader) choose_latest(
+	ctx context.Context,
+	connection *sql.DB,
+	device_ids []string,
+	location *time.Location,
+) (day, error) {
+	today := day_from_time(source.now().In(location))
+	times := today.times(location)
+	first, found, err := select_time_from(ctx, connection, device_ids, times.start, default_max_accuracy)
+	if err != nil {
+		return day{}, err
+	}
+	if found && first < times.end {
+		return today, nil
+	}
+
+	latest, found, err := select_time_before(ctx, connection, device_ids, times.start, default_max_accuracy)
+	if err != nil {
+		return day{}, err
+	}
+	if !found {
+		// A phone with the wrong date could have only recorded points that
+		// appear to be in the future.
+		latest, found, err = select_time_before(ctx, connection, device_ids, math.MaxInt64, default_max_accuracy)
+		if err != nil {
+			return day{}, err
+		}
+	}
+	if !found {
+		return day{}, err_no_points
+	}
+	return day_from_milliseconds(latest, location), nil
+}
+
+func (source *loader) open_times(path string, times time_range, should_fit bool) {
+	source.start(path, func(ctx context.Context, connection *sql.DB, view *loaded_view) error {
+		view.should_fit = should_fit
+		return read_times(ctx, connection, view, times)
 	})
+}
+
+// open_previous_day loads the last day with points before the given time.
+func (source *loader) open_previous_day(path string, before int64, location *time.Location) {
+	source.start(path, func(ctx context.Context, connection *sql.DB, view *loaded_view) error {
+		latest, found, err := select_time_before(ctx, connection, view.device_ids, before, default_max_accuracy)
+		return read_day_of(ctx, connection, view, latest, found, err, location)
+	})
+}
+
+// open_next_day loads the first day with points at or after the given time.
+func (source *loader) open_next_day(path string, from int64, location *time.Location) {
+	source.start(path, func(ctx context.Context, connection *sql.DB, view *loaded_view) error {
+		earliest, found, err := select_time_from(ctx, connection, view.device_ids, from, default_max_accuracy)
+		return read_day_of(ctx, connection, view, earliest, found, err, location)
+	})
+}
+
+func read_day_of(
+	ctx context.Context,
+	connection *sql.DB,
+	view *loaded_view,
+	moment int64,
+	found bool,
+	err error,
+	location *time.Location,
+) error {
+	if err != nil {
+		return err
+	}
+	if !found {
+		return err_no_more_days
+	}
+	view.should_fit = true
+	return read_times(ctx, connection, view, day_from_milliseconds(moment, location).times(location))
+}
+
+// open_area is "When was I here". It loads every point in an area.
+func (source *loader) open_area(path string, bounds area) {
+	source.start(path, func(ctx context.Context, connection *sql.DB, view *loaded_view) error {
+		points, err := select_trkpts_in_area(ctx, connection, bounds, default_max_accuracy)
+		if err != nil {
+			return err
+		}
+		view.area = &bounds
+		view.tracks = split_by_device(points, view.device_ids)
+		view.times = times_of_tracks(view.tracks)
+		return nil
+	})
+}
+
+// open_trip loads the whole trip that a visit belongs to.
+func (source *loader) open_trip(path string, device_id string, start_time int64, end_time int64) {
+	source.start(path, func(ctx context.Context, connection *sql.DB, view *loaded_view) error {
+		first, last, err := select_trip_bounds(
+			ctx, connection, device_id, start_time, end_time, default_max_accuracy,
+		)
+		if err != nil {
+			return err
+		}
+		view.should_fit = true
+		return read_times(ctx, connection, view, time_range{start: first, end: last + 1})
+	})
+}
+
+func read_times(ctx context.Context, connection *sql.DB, view *loaded_view, times time_range) error {
+	view.times = times
+	for index, device_id := range view.device_ids {
+		points, err := select_trkpts_between(
+			ctx, connection, device_id, times.start, times.end, default_max_accuracy,
+		)
+		if err != nil {
+			return err
+		}
+		if len(points) > 0 {
+			view.tracks = append(view.tracks, device_track{
+				device_id:    device_id,
+				device_index: index,
+				points:       points,
+			})
+		}
+	}
+
+	var err error
+	_, view.has_previous, err = select_time_before(
+		ctx, connection, view.device_ids, times.start, default_max_accuracy,
+	)
+	if err != nil {
+		return err
+	}
+	_, view.has_next, err = select_time_from(
+		ctx, connection, view.device_ids, times.end, default_max_accuracy,
+	)
+	return err
+}
+
+// split_by_device separates points that are already in order of device and time.
+func split_by_device(points []trkpt, device_ids []string) []device_track {
+	var tracks []device_track
+	start := 0
+	for index, device_id := range device_ids {
+		end := start
+		for end < len(points) && points[end].device_id == device_id {
+			end++
+		}
+		if end > start {
+			tracks = append(tracks, device_track{
+				device_id:    device_id,
+				device_index: index,
+				points:       points[start:end:end],
+			})
+		}
+		start = end
+	}
+	return tracks
+}
+
+// times_of_tracks returns the range from the first point to the last.
+func times_of_tracks(tracks []device_track) time_range {
+	var times time_range
+	for index, track := range tracks {
+		first := track.points[0].time
+		last := track.points[len(track.points)-1].time
+		if index == 0 {
+			times = time_range{start: first, end: last + 1}
+			continue
+		}
+		times.start = min(times.start, first)
+		times.end = max(times.end, last+1)
+	}
+	return times
 }
 
 // close stops anything still loading.
@@ -120,10 +288,8 @@ func (source *loader) take_result() *load_result {
 	return result
 }
 
-type day_chooser func(ctx context.Context, connection *sql.DB, device_ids []string) (day, error)
-
 // start begins loading, and abandons anything that was loading before.
-func (source *loader) start(path string, choose day_chooser) {
+func (source *loader) start(path string, job load_job) {
 	ctx, cancel := context.WithCancel(context.Background())
 	source.mutex.Lock()
 	if source.cancel != nil {
@@ -136,7 +302,7 @@ func (source *loader) start(path string, choose day_chooser) {
 
 	go func() {
 		defer cancel()
-		view, err := source.load(ctx, path, choose)
+		view, err := source.load(ctx, path, job)
 
 		source.mutex.Lock()
 		// Once a newer load has begun, this context is always cancelled.
@@ -152,66 +318,30 @@ func (source *loader) start(path string, choose day_chooser) {
 	}()
 }
 
-func (source *loader) load(ctx context.Context, path string, choose day_chooser) (*day_view, error) {
+func (source *loader) load(ctx context.Context, path string, job load_job) (*loaded_view, error) {
 	connection, err := open_database(path, "ro")
 	if err != nil {
 		return nil, err
 	}
 	defer connection.Close()
 
-	view, err := source.read_day(ctx, connection, choose)
-	if err != nil {
-		return nil, fmt.Errorf("could not read %s: %w", filepath.Base(path), err)
-	}
-	view.path = path
-	return view, nil
-}
-
-func (source *loader) read_day(
-	ctx context.Context,
-	connection *sql.DB,
-	choose day_chooser,
-) (*day_view, error) {
-	device_ids, err := select_device_ids(ctx, connection)
-	if err != nil {
-		return nil, err
-	}
-	chosen, err := choose(ctx, connection, device_ids)
-	if err != nil {
-		return nil, err
-	}
-
-	view := &day_view{day: chosen}
-	start, end := chosen.time_range(source.location)
-	for index, device_id := range device_ids {
-		points, err := select_trkpts_between(ctx, connection, device_id, start, end, default_max_accuracy)
+	view := &loaded_view{path: path}
+	read := func() error {
+		view.device_ids, err = select_device_ids(ctx, connection)
 		if err != nil {
+			return err
+		}
+		view.homepoints, err = select_homepoints(ctx, connection)
+		if err != nil {
+			return err
+		}
+		return job(ctx, connection, view)
+	}
+	if err := read(); err != nil {
+		if errors.Is(err, err_no_more_days) {
 			return nil, err
 		}
-		if len(points) > 0 {
-			view.tracks = append(view.tracks, device_track{
-				device_id:    device_id,
-				device_index: index,
-				points:       points,
-			})
-		}
-	}
-
-	previous, found, err := select_time_before(ctx, connection, device_ids, start, default_max_accuracy)
-	if err != nil {
-		return nil, err
-	}
-	if found {
-		view.has_previous = true
-		view.previous_day = day_from_milliseconds(previous, source.location)
-	}
-	next, found, err := select_time_from(ctx, connection, device_ids, end, default_max_accuracy)
-	if err != nil {
-		return nil, err
-	}
-	if found {
-		view.has_next = true
-		view.next_day = day_from_milliseconds(next, source.location)
+		return nil, fmt.Errorf("could not read %s: %w", filepath.Base(path), err)
 	}
 	return view, nil
 }

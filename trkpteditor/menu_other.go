@@ -26,6 +26,8 @@ func (bar *native_menu) handle_event(event.Event) {}
 
 func (bar *native_menu) set_enabled(menu_action, bool) {}
 
+func (bar *native_menu) set_checked(menu_action, bool) {}
+
 func (bar *native_menu) set_title(title string) {
 	bar.window.Option(app.Title(title))
 }

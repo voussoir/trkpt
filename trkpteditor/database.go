@@ -99,6 +99,17 @@ func open_database(path string, mode string) (*sql.DB, error) {
 func scan_trkpts(rows *sql.Rows) ([]trkpt, error) {
 	defer rows.Close()
 	var found []trkpt
+	// There are only a few different devices and providers. Sharing their names
+	// between points saves a lot of memory.
+	names := make(map[string]string)
+	share := func(name string) string {
+		shared, ok := names[name]
+		if !ok {
+			shared = name
+			names[name] = name
+		}
+		return shared
+	}
 	for rows.Next() {
 		var point trkpt
 		err := rows.Scan(
@@ -108,6 +119,8 @@ func scan_trkpts(rows *sql.Rows) ([]trkpt, error) {
 		if err != nil {
 			return nil, err
 		}
+		point.device_id = share(point.device_id)
+		point.provider.String = share(point.provider.String)
 		found = append(found, point)
 	}
 	return found, rows.Err()
@@ -256,4 +269,88 @@ func select_time_from(
 		}
 	}
 	return earliest, found, nil
+}
+
+// select_trip_bounds extends a range of one device's points in both directions,
+// until there is a gap longer than stop_over_threshold. This is the same as
+// expand_to_trkseg_bounds in trkpt's Track.kt.
+func select_trip_bounds(
+	ctx context.Context,
+	connection *sql.DB,
+	device_id string,
+	start_time int64,
+	end_time int64,
+	max_accuracy float64,
+) (int64, int64, error) {
+	follow := func(query string, from int64) (int64, error) {
+		rows, err := connection.QueryContext(ctx, query, device_id, from, max_accuracy)
+		if err != nil {
+			return 0, err
+		}
+		defer rows.Close()
+		reached := from
+		for rows.Next() {
+			var time int64
+			if err := rows.Scan(&time); err != nil {
+				return 0, err
+			}
+			if max(time-reached, reached-time) > stop_over_threshold {
+				break
+			}
+			reached = time
+		}
+		return reached, rows.Err()
+	}
+
+	first, err := follow(`
+		SELECT time FROM trkpt
+		WHERE device_id = ? AND time < ? AND accuracy <= ? AND deleted = 0
+		ORDER BY time DESC
+	`, start_time)
+	if err != nil {
+		return 0, 0, err
+	}
+	last, err := follow(`
+		SELECT time FROM trkpt
+		WHERE device_id = ? AND time > ? AND accuracy <= ? AND deleted = 0
+		ORDER BY time ASC
+	`, end_time)
+	return first, last, err
+}
+
+type homepoint struct {
+	id          int64
+	lat         float64
+	lon         float64
+	radius      float64
+	name        string
+	prune_level int
+}
+
+// prune_level_names are from homepoint_pruning_levels in trkpt's arrays.xml.
+var prune_level_names = []string{
+	"Keep all, no sleep",
+	"Prune stays, can sleep",
+	"Prune all, can sleep",
+}
+
+func select_homepoints(ctx context.Context, connection *sql.DB) ([]homepoint, error) {
+	rows, err := connection.QueryContext(
+		ctx,
+		"SELECT id, lat, lon, radius, name, prune_level FROM homepoints ORDER BY name COLLATE NOCASE ASC, id ASC",
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var found []homepoint
+	for rows.Next() {
+		var home homepoint
+		err := rows.Scan(&home.id, &home.lat, &home.lon, &home.radius, &home.name, &home.prune_level)
+		if err != nil {
+			return nil, err
+		}
+		found = append(found, home)
+	}
+	return found, rows.Err()
 }

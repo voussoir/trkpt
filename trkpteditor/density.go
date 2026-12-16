@@ -1,0 +1,248 @@
+package main
+
+import (
+	"context"
+	"database/sql"
+	"log"
+	"sort"
+	"sync"
+	"time"
+)
+
+// Points are counted in buckets of this many milliseconds. Every time zone's days
+// begin on a multiple of 15 minutes, so five minute buckets can be added up into
+// days in any of them, without reading the database again.
+const density_bucket = 5 * 60 * 1000
+
+// How much time to count in each query. The results appear as each one finishes.
+const density_step = 60 * 24 * 60 * 60 * 1000
+
+type density_count struct {
+	// The start of the bucket is number * density_bucket.
+	number int64
+	count  int32
+}
+
+// A density_index counts the points in a whole database, for the timeline and
+// the list of days. It is filled in the background, latest first.
+type density_index struct {
+	changed func()
+
+	mutex      sync.Mutex
+	cancel     context.CancelFunc
+	device_ids []string
+	// For each device, in order of time.
+	counts  [][]density_count
+	loading bool
+	// This goes up every time there is something new.
+	version int
+}
+
+func new_density_index(changed func()) *density_index {
+	return &density_index{changed: changed}
+}
+
+func (index *density_index) close() {
+	index.mutex.Lock()
+	defer index.mutex.Unlock()
+	if index.cancel != nil {
+		index.cancel()
+	}
+}
+
+// start forgets the previous database and begins counting another one.
+func (index *density_index) start(path string) {
+	ctx, cancel := context.WithCancel(context.Background())
+	index.mutex.Lock()
+	if index.cancel != nil {
+		index.cancel()
+	}
+	index.cancel = cancel
+	index.device_ids = nil
+	index.counts = nil
+	index.loading = true
+	index.version++
+	index.mutex.Unlock()
+
+	go func() {
+		defer cancel()
+		err := index.load(ctx, path)
+		index.update(ctx, func() { index.loading = false })
+		if err != nil && ctx.Err() == nil {
+			log.Printf("Counting the points in %s: %v", path, err)
+		}
+	}()
+}
+
+// update makes a change unless a newer database has been opened.
+func (index *density_index) update(ctx context.Context, change func()) {
+	index.mutex.Lock()
+	if ctx.Err() != nil {
+		index.mutex.Unlock()
+		return
+	}
+	change()
+	index.version++
+	index.mutex.Unlock()
+	index.changed()
+}
+
+func (index *density_index) load(ctx context.Context, path string) error {
+	connection, err := open_database(path, "ro")
+	if err != nil {
+		return err
+	}
+	defer connection.Close()
+
+	device_ids, err := select_device_ids(ctx, connection)
+	if err != nil {
+		return err
+	}
+	index.update(ctx, func() {
+		index.device_ids = device_ids
+		index.counts = make([][]density_count, len(device_ids))
+	})
+
+	latest, found, err := select_time_before(ctx, connection, device_ids, 1<<62, default_max_accuracy)
+	if err != nil {
+		return err
+	}
+	for found {
+		// Buckets must not be split between two queries.
+		end := (latest/density_bucket + 1) * density_bucket
+		start := end - density_step
+		batch := make([][]density_count, len(device_ids))
+		for position, device_id := range device_ids {
+			batch[position], err = select_density(ctx, connection, device_id, start, end)
+			if err != nil {
+				return err
+			}
+		}
+		index.update(ctx, func() {
+			for position := range batch {
+				// A new slice, since the old one may be in use for drawing.
+				joined := make([]density_count, 0, len(batch[position])+len(index.counts[position]))
+				joined = append(joined, batch[position]...)
+				joined = append(joined, index.counts[position]...)
+				index.counts[position] = joined
+			}
+		})
+		// This skips over any long period without points.
+		latest, found, err = select_time_before(ctx, connection, device_ids, start, default_max_accuracy)
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func select_density(
+	ctx context.Context,
+	connection *sql.DB,
+	device_id string,
+	start_time int64,
+	end_time int64,
+) ([]density_count, error) {
+	rows, err := connection.QueryContext(
+		ctx,
+		`
+		SELECT time / ? AS number, count(*)
+		FROM trkpt
+		WHERE device_id = ? AND time >= ? AND time < ? AND accuracy <= ? AND deleted = 0
+		GROUP BY number
+		ORDER BY number ASC
+		`,
+		density_bucket, device_id, start_time, end_time, default_max_accuracy,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var counts []density_count
+	for rows.Next() {
+		var count density_count
+		if err := rows.Scan(&count.number, &count.count); err != nil {
+			return nil, err
+		}
+		counts = append(counts, count)
+	}
+	return counts, rows.Err()
+}
+
+// A density_snapshot can be read without holding the mutex.
+type density_snapshot struct {
+	device_ids []string
+	counts     [][]density_count
+	loading    bool
+	version    int
+}
+
+func (index *density_index) snapshot() density_snapshot {
+	index.mutex.Lock()
+	defer index.mutex.Unlock()
+	return density_snapshot{
+		device_ids: index.device_ids,
+		counts:     append([][]density_count(nil), index.counts...),
+		loading:    index.loading,
+		version:    index.version,
+	}
+}
+
+// times returns the range that contains every point.
+func (snapshot density_snapshot) times() (times time_range, found bool) {
+	for _, counts := range snapshot.counts {
+		if len(counts) == 0 {
+			continue
+		}
+		start := counts[0].number * density_bucket
+		end := (counts[len(counts)-1].number + 1) * density_bucket
+		if !found {
+			times = time_range{start: start, end: end}
+			found = true
+			continue
+		}
+		times.start = min(times.start, start)
+		times.end = max(times.end, end)
+	}
+	return times, found
+}
+
+// A day_summary is one row in the list of days.
+type day_summary struct {
+	day   day
+	total int
+	// The number of points from each device.
+	counts []int
+}
+
+// days lists every day with points, latest first.
+func (snapshot density_snapshot) days(location *time.Location) []day_summary {
+	found := make(map[day]*day_summary)
+	for device, counts := range snapshot.counts {
+		// Working out the date of every bucket would be slow. Most are on the
+		// same day as the one before.
+		var current *day_summary
+		var current_times time_range
+		for _, count := range counts {
+			moment := count.number * density_bucket
+			if current == nil || !current_times.contains(moment) {
+				date := day_from_milliseconds(moment, location)
+				current_times = date.times(location)
+				current = found[date]
+				if current == nil {
+					current = &day_summary{day: date, counts: make([]int, len(snapshot.counts))}
+					found[date] = current
+				}
+			}
+			current.counts[device] += int(count.count)
+			current.total += int(count.count)
+		}
+	}
+
+	days := make([]day_summary, 0, len(found))
+	for _, summary := range found {
+		days = append(days, *summary)
+	}
+	sort.Slice(days, func(a int, b int) bool { return days[b].day.before(days[a].day) })
+	return days
+}

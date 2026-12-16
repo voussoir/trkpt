@@ -3,6 +3,7 @@ package main
 import (
 	"image"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -28,17 +29,23 @@ type editor_tester struct {
 	choices    int
 	quits      int
 	enabled    map[menu_action]bool
+	checked    map[menu_action]bool
 }
 
 func new_editor_tester(t *testing.T) *editor_tester {
 	tiles := new_tile_store("http://127.0.0.1:0/{z}/{x}/{y}", "", func() {})
 	t.Cleanup(tiles.close)
-	source := new_loader(time.UTC, func() {})
+	source := new_loader(func() {})
 	source.now = func() time.Time { return time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC) }
 	t.Cleanup(source.close)
+	density := new_density_index(func() {})
+	t.Cleanup(density.close)
 	shaper := text.NewShaper(text.NoSystemFonts(), text.WithCollection(gofont.Collection()))
 
-	tester := &editor_tester{gui: new_editor(new_map_view(tiles, shaper), source, shaper)}
+	tester := &editor_tester{gui: new_editor(new_map_view(tiles, shaper), source, density, shaper)}
+	tester.gui.location = time.UTC
+	tester.checked = make(map[menu_action]bool)
+	tester.gui.set_menu_checked = func(action menu_action, checked bool) { tester.checked[action] = checked }
 	tester.gui.set_title = func(title string) { tester.title = title }
 	tester.gui.choose_file = func() { tester.choices++ }
 	tester.gui.quit = func() { tester.quits++ }
@@ -74,17 +81,40 @@ func (tester *editor_tester) click(x float32, y float32) {
 	}
 }
 
+// wait draws frames until everything has loaded.
 func (tester *editor_tester) wait(t *testing.T) {
 	t.Helper()
-	wait_until(t, "the database", func() bool { return !tester.gui.source.is_loading() })
+	wait_until(t, "the database", func() bool {
+		tester.frame()
+		return !tester.gui.source.is_loading() && tester.gui.wanted == nil && !tester.gui.density.snapshot().loading
+	})
 	tester.frame()
 	tester.frame()
 }
 
+func (tester *editor_tester) drag(from f32.Point, steps ...f32.Point) {
+	send := func(kind pointer.Kind, buttons pointer.Buttons, position f32.Point) {
+		tester.clock += 10 * time.Millisecond
+		tester.router.Queue(pointer.Event{
+			Kind: kind, Source: pointer.Mouse, Buttons: buttons, Position: position, Time: tester.clock,
+		})
+		tester.frame()
+		tester.frame()
+	}
+	send(pointer.Press, pointer.ButtonPrimary, from)
+	last := from
+	for _, step := range steps {
+		send(pointer.Move, pointer.ButtonPrimary, step)
+		last = step
+	}
+	send(pointer.Release, 0, last)
+	tester.clock += time.Second
+}
+
 const (
-	test_status_y   = 600 - bar_height_dp/2
-	test_previous_x = 30
-	test_next_x     = 140
+	test_toolbar_y  = toolbar_height_dp / 2
+	test_previous_x = 12
+	test_next_x     = 38
 )
 
 func TestMenuActions(t *testing.T) {
@@ -166,27 +196,27 @@ func TestChangingDays(t *testing.T) {
 
 	expect := func(date int) {
 		t.Helper()
-		if tester.gui.current == nil || tester.gui.current.day.date != date {
-			t.Fatalf("showing %v, want December %d", tester.gui.current, date)
+		if want := (day{2026, time.December, date}).times(time.UTC); tester.gui.times != want {
+			t.Fatalf("showing %s, want December %d", tester.gui.describe_view(), date)
 		}
 	}
 	expect(9)
 	if tester.title != "trkpt_test.db - trkpteditor" {
 		t.Errorf("the title is %q", tester.title)
 	}
-	tester.click(test_next_x, test_status_y)
+	tester.click(test_next_x, test_toolbar_y)
 	tester.wait(t)
 	expect(9)
-	tester.click(test_previous_x, test_status_y)
+	tester.click(test_previous_x, test_toolbar_y)
 	tester.wait(t)
 	expect(4)
-	tester.click(test_previous_x, test_status_y)
+	tester.click(test_previous_x, test_toolbar_y)
 	tester.wait(t)
 	expect(1)
-	tester.click(test_previous_x, test_status_y)
+	tester.click(test_previous_x, test_toolbar_y)
 	tester.wait(t)
 	expect(1)
-	tester.click(test_next_x, test_status_y)
+	tester.click(test_next_x, test_toolbar_y)
 	tester.wait(t)
 	expect(4)
 }
@@ -205,8 +235,8 @@ func TestAFailedOpenKeepsWhatWasOpen(t *testing.T) {
 	if tester.gui.current != opened {
 		t.Error("the open database was closed")
 	}
-	if message, _ := tester.gui.status_message(); !strings.Contains(message, "missing.db") {
-		t.Errorf("the message is %q", message)
+	if !strings.Contains(tester.gui.problem, "missing.db") {
+		t.Errorf("the message is %q", tester.gui.problem)
 	}
 }
 
@@ -217,5 +247,86 @@ func TestFormatPoints(t *testing.T) {
 		if got := format_points(count); got != want {
 			t.Errorf("%d became %q, want %q", count, got, want)
 		}
+	}
+}
+
+func two_device_database(t *testing.T) string {
+	return database_with_points(t, []test_point{
+		{"phone", time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC), 5, 0},
+		{"tablet", time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC), 5, 0},
+		{"phone", time.Date(2026, 12, 9, 9, 0, 0, 0, time.UTC), 5, 0},
+		{"tablet", time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC), 5, 0},
+	})
+}
+
+func TestHidingADevice(t *testing.T) {
+	tester := new_editor_tester(t)
+	tester.gui.open(two_device_database(t))
+	tester.wait(t)
+	if len(tester.gui.shown) != 2 {
+		t.Fatalf("%d devices are showing, want 2", len(tester.gui.shown))
+	}
+	for _, device := range tester.gui.devices {
+		if !device.is_visible || device.is_locked {
+			t.Errorf("%s should start visible and unlocked", device.device_id)
+		}
+	}
+
+	// The eye of the first device, in the docked panel on the left.
+	const eye_x = 250 - ui_padding_dp - 26 - 13 - 10
+	const first_row_y = toolbar_height_dp + panel_title_dp + device_row_dp/2
+	tester.click(eye_x, first_row_y)
+	if len(tester.gui.shown) != 1 || tester.gui.shown[0].device_id != "tablet" {
+		t.Fatalf("after hiding the phone, %+v is showing", tester.gui.shown)
+	}
+
+	// The setting is kept when moving to another day.
+	tester.gui.show_day(day{2026, time.December, 1})
+	tester.wait(t)
+	if len(tester.gui.shown) != 0 || len(tester.gui.current.tracks) != 1 {
+		t.Error("the hidden device came back on another day")
+	}
+}
+
+func TestDaysPanel(t *testing.T) {
+	tester := new_editor_tester(t)
+	tester.gui.open(two_device_database(t))
+	tester.wait(t)
+
+	var listed []day
+	for _, row := range tester.gui.days.rows {
+		listed = append(listed, row.day)
+	}
+	want := []day{{2026, time.December, 9}, {2026, time.December, 4}, {2026, time.December, 1}}
+	if !reflect.DeepEqual(listed, want) {
+		t.Fatalf("listed %v, want %v", listed, want)
+	}
+
+	tester.gui.click_day(want[2], false)
+	tester.wait(t)
+	if tester.gui.describe_view() != "Tue 1 Dec 2026" {
+		t.Errorf("showing %s", tester.gui.describe_view())
+	}
+	tester.gui.click_day(want[1], true)
+	tester.wait(t)
+	if tester.gui.describe_view() != "Tue 1 Dec 2026 to Fri 4 Dec 2026" || len(tester.gui.shown) != 2 {
+		t.Errorf("showing %s with %d devices", tester.gui.describe_view(), len(tester.gui.shown))
+	}
+}
+
+func TestOnlyTheLatestRangeIsLoaded(t *testing.T) {
+	tester := new_editor_tester(t)
+	tester.gui.open(two_device_database(t))
+	tester.wait(t)
+	for date := 1; date <= 9; date++ {
+		tester.gui.show_day(day{2026, time.December, date})
+	}
+	tester.gui.show_day(day{2026, time.December, 4})
+	tester.wait(t)
+	if want := (day{2026, time.December, 4}).times(time.UTC); tester.gui.current.times != want || tester.gui.times != want {
+		t.Errorf("showing %s", tester.gui.describe_view())
+	}
+	if len(tester.gui.shown) != 1 {
+		t.Errorf("%d devices are showing, want 1", len(tester.gui.shown))
 	}
 }

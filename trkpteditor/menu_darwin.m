@@ -46,12 +46,28 @@ void trkpteditor_menu_add_item(const char *label, const char *shortcut, int acti
 	}
 }
 
-void trkpteditor_menu_set_enabled(int action, int enabled) {
+void trkpteditor_menu_add_separator(void) {
+	[current_menu addItem:[NSMenuItem separatorItem]];
+}
+
+static void for_each_item(int action, void (^use)(NSMenuItem *)) {
 	for (NSMenuItem *container in NSApp.mainMenu.itemArray) {
 		for (NSMenuItem *item in container.submenu.itemArray) {
 			if (item.target == target && item.tag == action) {
-				item.enabled = enabled != 0;
+				use(item);
 			}
 		}
 	}
+}
+
+void trkpteditor_menu_set_enabled(int action, int enabled) {
+	for_each_item(action, ^(NSMenuItem *item) {
+		item.enabled = enabled != 0;
+	});
+}
+
+void trkpteditor_menu_set_checked(int action, int checked) {
+	for_each_item(action, ^(NSMenuItem *item) {
+		item.state = checked ? NSControlStateValueOn : NSControlStateValueOff;
+	});
 }

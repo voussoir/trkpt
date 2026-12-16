@@ -13,13 +13,16 @@ func TestMenuItemsAreDistinct(t *testing.T) {
 	for _, contents := range application_menus(true) {
 		letters := make(map[string]bool)
 		for _, item := range contents.items {
+			if item.is_separator() {
+				continue
+			}
 			_, after, found := strings.Cut(item.label, "&")
 			if !found || after == "" {
 				t.Errorf("%q has no letter marked with &", item.label)
 				continue
 			}
 			letter := strings.ToLower(after[:1])
-			if letters[letter] || actions[item.action] || shortcuts[string(item.shortcut)] {
+			if letters[letter] || actions[item.action] || (item.shortcut != "" && shortcuts[string(item.shortcut)]) {
 				t.Errorf("%q repeats the letter, action or shortcut of another item", item.label)
 			}
 			letters[letter] = true
@@ -30,18 +33,18 @@ func TestMenuItemsAreDistinct(t *testing.T) {
 }
 
 func TestMenuLabels(t *testing.T) {
-	var labels []string
-	for _, contents := range application_menus(true) {
-		for _, item := range contents.items {
-			labels = append(labels, item.windows_label())
+	for _, example := range []struct {
+		item menu_item
+		want string
+	}{
+		{menu_item{label: "&Open...", shortcut: "O"}, "&Open...\tCtrl+O"},
+		{menu_item{label: "Zoom &in", shortcut: "+"}, "Zoom &in\tCtrl+Plus"},
+		{menu_item{label: "Zoom &out", shortcut: "-"}, "Zoom &out\tCtrl+Minus"},
+		{menu_item{label: "&Devices"}, "&Devices"},
+	} {
+		if got := example.item.windows_label(); got != example.want {
+			t.Errorf("got %q, want %q", got, example.want)
 		}
-	}
-	want := []string{
-		"&Open...\tCtrl+O", "&Quit\tCtrl+Q",
-		"Zoom &in\tCtrl+Plus", "Zoom &out\tCtrl+Minus", "&Fit track\tCtrl+0",
-	}
-	if !reflect.DeepEqual(labels, want) {
-		t.Errorf("the labels are %q", labels)
 	}
 	if got := without_mnemonic("Zoom &in"); got != "Zoom in" {
 		t.Errorf("without & the label is %q", got)

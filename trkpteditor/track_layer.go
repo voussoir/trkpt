@@ -33,28 +33,6 @@ const (
 	prepared_margin = 1.0
 )
 
-var (
-	color_track_start = color.NRGBA{R: 0x4c, G: 0xaf, B: 0x50, A: 0xff}
-	color_track_end   = color.NRGBA{R: 0xdc, G: 0x3d, B: 0x33, A: 0xff}
-
-	// The first is trkpt's fuchsia. They are chosen to stand out from each
-	// other and from the colors that OSM uses for roads, parks and water.
-	device_colors = []color.NRGBA{
-		{R: 0xff, G: 0x00, B: 0xff, A: 0xff},
-		{R: 0x00, G: 0x52, B: 0xff, A: 0xff},
-		{R: 0xe6, G: 0x3c, B: 0x00, A: 0xff},
-		{R: 0x00, G: 0x80, B: 0x60, A: 0xff},
-		{R: 0x6a, G: 0x1b, B: 0xd1, A: 0xff},
-		{R: 0x8a, G: 0x4b, B: 0x08, A: 0xff},
-		{R: 0xc2, G: 0x00, B: 0x52, A: 0xff},
-		{R: 0x1a, G: 0x1a, B: 0x1a, A: 0xff},
-	}
-)
-
-func device_color(device_index int) color.NRGBA {
-	return device_colors[device_index%len(device_colors)]
-}
-
 type world_bounds struct {
 	min world_point
 	max world_point
@@ -82,7 +60,7 @@ func empty_world_bounds() world_bounds {
 
 // A drawn_track is a device's points in world coordinates.
 type drawn_track struct {
-	color  color.NRGBA
+	source device_track
 	points []world_point
 	// The index of the first point of each segment.
 	segments []int
@@ -125,7 +103,7 @@ func (layer *track_layer) set_tracks(tracks []device_track) {
 	started := false
 	for _, track := range tracks {
 		drawn := drawn_track{
-			color:  device_color(track.device_index),
+			source: track,
 			points: make([]world_point, len(track.points)),
 		}
 		for index, point := range track.points {
@@ -145,6 +123,52 @@ func (layer *track_layer) set_tracks(tracks []device_track) {
 		}
 		layer.tracks = append(layer.tracks, drawn)
 	}
+}
+
+// redraw is needed when only the colors have changed.
+func (layer *track_layer) redraw() {
+	layer.is_prepared = false
+}
+
+// find_point returns the nearest point within a distance in pixels.
+func (layer *track_layer) find_point(camera *map_camera, x float64, y float64, limit float64) (trkpt, bool) {
+	target := camera.world_from_screen(x, y)
+	nearest := limit / camera.world_size()
+	var found trkpt
+	ok := false
+	for index := range layer.tracks {
+		track := &layer.tracks[index]
+		for position, point := range track.points {
+			distance_x := point.x - target.x
+			distance_x -= math.Round(distance_x)
+			distance := math.Hypot(distance_x, point.y-target.y)
+			if distance <= nearest {
+				nearest = distance
+				found = track.source.points[position]
+				ok = true
+			}
+		}
+	}
+	return found, ok
+}
+
+// find_segment returns the times of the first and last points of the segment
+// that contains a point.
+func (layer *track_layer) find_segment(point trkpt) (start int64, end int64, ok bool) {
+	for index := range layer.tracks {
+		track := &layer.tracks[index]
+		if track.source.device_id != point.device_id {
+			continue
+		}
+		for segment, first := range track.segments {
+			start = track.source.points[first].time
+			end = track.source.points[track.segment_end(segment)-1].time
+			if point.time >= start && point.time <= end {
+				return start, end, true
+			}
+		}
+	}
+	return 0, 0, false
 }
 
 func (layer *track_layer) is_empty() bool {
@@ -265,7 +289,7 @@ func (layer *track_layer) draw_lines(track *drawn_track, width float32) {
 				path.LineTo(layer.relative(point))
 			}
 			shape := clip.Stroke{Path: path.End(), Width: width}.Op()
-			paint.FillShape(&layer.operations, track.color, shape)
+			paint.FillShape(&layer.operations, device_color(track.source.device_index), shape)
 		}
 	}
 }
@@ -283,7 +307,7 @@ func (layer *track_layer) draw_points(track *drawn_track, radius float32) {
 	count := 0
 	finish := func() {
 		if count > 0 {
-			paint.FillShape(&layer.operations, track.color, clip.Outline{Path: path.End()}.Op())
+			paint.FillShape(&layer.operations, device_color(track.source.device_index), clip.Outline{Path: path.End()}.Op())
 			count = 0
 		}
 	}

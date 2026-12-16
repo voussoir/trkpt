@@ -1,116 +1,259 @@
 package main
 
 import (
-	"fmt"
+	"errors"
 	"image"
-	"image/color"
 	"path/filepath"
-	"strconv"
+	"time"
 
-	"gioui.org/font"
 	"gioui.org/io/key"
 	"gioui.org/layout"
-	"gioui.org/op"
-	"gioui.org/op/clip"
-	"gioui.org/op/paint"
 	"gioui.org/text"
 	"gioui.org/unit"
 	"gioui.org/widget"
 )
 
 const (
-	bar_height_dp      = 32
-	bar_padding_dp     = 10
-	bar_gap_dp         = 12
-	bar_text_size      = 13
-	device_dot_dp      = 10
-	device_dot_gap_dp  = 5
-	max_device_name_dp = 180
+	toolbar_height_dp = 36
+	ui_wide_gap_dp    = 14
 )
 
-var (
-	color_bar           = color.NRGBA{R: 0xf4, G: 0xf4, B: 0xf4, A: 0xff}
-	color_bar_border    = color.NRGBA{R: 0xbb, G: 0xbb, B: 0xbb, A: 0xff}
-	color_bar_hover     = color.NRGBA{R: 0xdd, G: 0xdd, B: 0xdd, A: 0xff}
-	color_text          = color.NRGBA{R: 0x22, G: 0x22, B: 0x22, A: 0xff}
-	color_text_disabled = color.NRGBA{R: 0xa5, G: 0xa5, B: 0xa5, A: 0xff}
-	color_text_problem  = color.NRGBA{R: 0xb3, G: 0x26, B: 0x1e, A: 0xff}
-)
+// A device_layer is how one device is shown, like a layer in a drawing program.
+type device_layer struct {
+	device_id  string
+	is_visible bool
+	is_locked  bool
+
+	row_button     widget.Clickable
+	visible_button widget.Clickable
+	locked_button  widget.Clickable
+}
 
 // An editor is the whole contents of the window.
 type editor struct {
-	view   *map_view
-	source *loader
-	shaper *text.Shaper
+	view    *map_view
+	source  *loader
+	density *density_index
+	kit     *ui_kit
+	panels  *panel_area
 
 	// The window provides these, so that tests can run without one.
 	choose_file      func()
 	set_title        func(string)
 	quit             func()
 	set_menu_enabled func(menu_action, bool)
+	set_menu_checked func(menu_action, bool)
 	// Some platforms leave the menu's shortcuts for the program to handle.
 	handle_shortcuts bool
 
-	current *day_view
-	problem string
+	location *time.Location
+	current  *loaded_view
+	problem  string
+	// The range that should be showing. It can be ahead of what has loaded.
+	times time_range
+	// The next range to load, once the loader is free.
+	wanted *wanted_times
+
+	devices []*device_layer
+	// The tracks on the map, after leaving out everything that is hidden.
+	shown []device_track
 
 	previous_button widget.Clickable
 	next_button     widget.Clickable
+
+	device_list widget.List
+	days        days_panel
 }
 
-func new_editor(view *map_view, source *loader, shaper *text.Shaper) *editor {
-	return &editor{
+type wanted_times struct {
+	times      time_range
+	should_fit bool
+}
+
+func new_editor(view *map_view, source *loader, density *density_index, shaper *text.Shaper) *editor {
+	kit := new_ui_kit(shaper)
+	gui := &editor{
 		view:             view,
 		source:           source,
-		shaper:           shaper,
+		density:          density,
+		kit:              kit,
+		panels:           new_panel_area(kit),
 		choose_file:      func() {},
 		set_title:        func(string) {},
 		quit:             func() {},
 		set_menu_enabled: func(menu_action, bool) {},
+		set_menu_checked: func(menu_action, bool) {},
+		location:         time.Local,
 	}
+	gui.add_panels()
+	return gui
+}
+
+func (gui *editor) add_panels() {
+	gui.panels.add(panel_devices, "Devices", 240, 200, gui.layout_devices_panel)
+	gui.panels.add(panel_days, "Days", 240, 320, gui.layout_days_panel)
+	gui.reset_panels()
+}
+
+// reset_panels puts the panels in their original places.
+func (gui *editor) reset_panels() {
+	gui.panels.floating = nil
+	gui.panels.left = dock{Width: 250, Groups: []*dock_group{
+		{Panels: []panel_id{panel_devices}, Active: panel_devices, Weight: 0.3},
+		{Panels: []panel_id{panel_days}, Active: panel_days, Weight: 0.7},
+	}}
+	gui.panels.right = dock{Width: 250}
 }
 
 func (gui *editor) open(path string) {
 	gui.problem = ""
-	gui.source.open_latest(path)
+	gui.wanted = nil
+	gui.source.open_latest(path, gui.location)
 }
 
-func (gui *editor) open_day(chosen day) {
-	gui.problem = ""
-	gui.source.open_day(gui.current.path, chosen)
-}
-
-func (gui *editor) handle_result() {
-	result := gui.source.take_result()
-	if result == nil {
+// show_times changes the range of times that is showing. This can be called for
+// every movement of the mouse. Only the latest range is loaded.
+func (gui *editor) show_times(times time_range, should_fit bool) {
+	if gui.current == nil || times.end <= times.start {
 		return
 	}
+	gui.problem = ""
+	gui.times = times
+	gui.wanted = &wanted_times{times: times, should_fit: should_fit}
+	gui.refresh_shown()
+}
+
+func (gui *editor) show_day(chosen day) {
+	gui.show_times(chosen.times(gui.location), true)
+}
+
+func (gui *editor) show_previous_day() {
+	if gui.current == nil {
+		return
+	}
+	gui.problem = ""
+	gui.wanted = nil
+	gui.source.open_previous_day(gui.current.path, gui.times.start, gui.location)
+}
+
+func (gui *editor) show_next_day() {
+	if gui.current == nil {
+		return
+	}
+	gui.problem = ""
+	gui.wanted = nil
+	gui.source.open_next_day(gui.current.path, gui.times.end, gui.location)
+}
+
+func (gui *editor) handle_loading() {
+	if result := gui.source.take_result(); result != nil {
+		gui.handle_result(result)
+	}
+	if gui.wanted != nil && gui.current != nil && !gui.source.is_loading() {
+		wanted := gui.wanted
+		gui.wanted = nil
+		gui.source.open_times(gui.current.path, wanted.times, wanted.should_fit)
+	}
+}
+
+func (gui *editor) handle_result(result *load_result) {
 	if result.err != nil {
 		// Whatever was open before stays open.
 		gui.problem = result.err.Error()
+		if !errors.Is(result.err, err_no_more_days) && gui.current != nil {
+			gui.times = gui.current.times
+			gui.refresh_shown()
+		}
 		return
 	}
-	gui.problem = ""
+
+	is_new := gui.current == nil || gui.current.path != result.view.path
 	gui.current = result.view
-	gui.view.show_tracks(result.view.tracks)
-	gui.set_title(filepath.Base(result.view.path) + " - " + program_name)
+	if is_new {
+		gui.devices = nil
+		gui.density.start(result.view.path)
+		gui.set_title(filepath.Base(result.view.path) + " - " + program_name)
+	}
+	gui.update_devices(result.view.device_ids)
+	if gui.wanted == nil {
+		gui.times = result.view.times
+	}
+	gui.refresh_shown()
+	if result.view.should_fit {
+		gui.view.fit_requested = true
+	}
+}
+
+// update_devices keeps the settings of devices that were already listed.
+func (gui *editor) update_devices(device_ids []string) {
+	existing := make(map[string]*device_layer)
+	for _, device := range gui.devices {
+		existing[device.device_id] = device
+	}
+	gui.devices = make([]*device_layer, len(device_ids))
+	for index, device_id := range device_ids {
+		device := existing[device_id]
+		if device == nil {
+			device = &device_layer{device_id: device_id, is_visible: true}
+		}
+		gui.devices[index] = device
+	}
+}
+
+// refresh_shown must be called after anything that changes which points are
+// visible.
+func (gui *editor) refresh_shown() {
+	gui.shown = nil
+	if gui.current != nil {
+		for _, track := range gui.current.tracks {
+			if !gui.devices[track.device_index].is_visible {
+				continue
+			}
+			track.points = filter_times(track.points, gui.times)
+			if len(track.points) > 0 {
+				gui.shown = append(gui.shown, track)
+			}
+		}
+	}
+	gui.view.tracks.set_tracks(gui.shown)
 }
 
 func (gui *editor) layout(gtx layout.Context) layout.Dimensions {
-	gui.handle_result()
+	gui.handle_loading()
 	gui.handle_keys(gtx)
-	gui.handle_buttons(gtx)
-	gui.set_menu_enabled(menu_fit_track, !gui.view.tracks.is_empty())
+	gui.handle_toolbar(gtx)
+	gui.update_menu()
 
-	return layout.Flex{Axis: layout.Vertical}.Layout(
-		gtx,
-		layout.Flexed(1, gui.view.layout),
-		layout.Rigid(gui.layout_status_bar),
-	)
+	size := gtx.Constraints.Max
+	fill(gtx, image.Rectangle{Max: size}, theme.background)
+	toolbar_height := gtx.Dp(toolbar_height_dp)
+	place(gtx, image.Rect(0, 0, size.X, toolbar_height), gui.layout_toolbar)
+	place(gtx, image.Rect(0, toolbar_height, size.X, size.Y), func(gtx layout.Context) layout.Dimensions {
+		return gui.panels.layout(gtx, gui.view.layout)
+	})
+	return layout.Dimensions{Size: size}
+}
+
+func (gui *editor) update_menu() {
+	gui.set_menu_enabled(menu_fit_track, len(gui.shown) > 0)
+	gui.set_menu_enabled(menu_previous_day, gui.current != nil)
+	gui.set_menu_enabled(menu_next_day, gui.current != nil)
+	for action, id := range menu_panels {
+		gui.set_menu_checked(action, gui.panels.is_open(id))
+	}
+	gui.set_menu_checked(menu_hide_panels, gui.panels.is_hidden)
 }
 
 func (gui *editor) handle_menu(action menu_action) {
 	camera := &gui.view.camera
+	if id, ok := menu_panels[action]; ok {
+		if gui.panels.is_open(id) && !gui.panels.is_hidden {
+			gui.panels.hide(id)
+		} else {
+			gui.panels.show(id)
+		}
+		return
+	}
 	switch action {
 	case menu_open:
 		gui.choose_file()
@@ -122,6 +265,12 @@ func (gui *editor) handle_menu(action menu_action) {
 		camera.step_zoom(-1, camera.width/2, camera.height/2)
 	case menu_fit_track:
 		gui.view.fit_requested = true
+	case menu_previous_day:
+		gui.show_previous_day()
+	case menu_next_day:
+		gui.show_next_day()
+	case menu_hide_panels:
+		gui.panels.is_hidden = !gui.panels.is_hidden
 	}
 }
 
@@ -131,6 +280,9 @@ func (gui *editor) handle_keys(gtx layout.Context) {
 	}
 	for _, contents := range application_menus(true) {
 		for _, item := range contents.items {
+			if item.shortcut == "" {
+				continue
+			}
 			filter := key.Filter{Name: item.shortcut, Required: key.ModShortcut}
 			if item.shortcut == "+" {
 				// Plus needs Shift on some keyboards.
@@ -149,178 +301,66 @@ func (gui *editor) handle_keys(gtx layout.Context) {
 	}
 }
 
-func (gui *editor) handle_buttons(gtx layout.Context) {
+func (gui *editor) handle_toolbar(gtx layout.Context) {
 	for gui.previous_button.Clicked(gtx) {
-		if gui.can_change_day() && gui.current.has_previous {
-			gui.open_day(gui.current.previous_day)
-		}
+		gui.show_previous_day()
 	}
 	for gui.next_button.Clicked(gtx) {
-		if gui.can_change_day() && gui.current.has_next {
-			gui.open_day(gui.current.next_day)
-		}
+		gui.show_next_day()
 	}
 }
 
-// can_change_day is false while loading, since the previous and next days are
-// only known for the day that is showing.
-func (gui *editor) can_change_day() bool {
-	return gui.current != nil && !gui.source.is_loading()
-}
+func (gui *editor) layout_toolbar(gtx layout.Context) layout.Dimensions {
+	size := gtx.Constraints.Max
+	fill(gtx, image.Rectangle{Max: size}, theme.background)
+	fill(gtx, image.Rect(0, size.Y-one_dp(gtx), size.X, size.Y), theme.border)
 
-func (gui *editor) layout_status_bar(gtx layout.Context) layout.Dimensions {
-	return gui.layout_bar(gtx, func(gtx layout.Context) layout.Dimensions {
-		children := []layout.FlexChild{}
-		add := func(widget layout.Widget) {
-			children = append(children, layout.Rigid(widget))
-		}
-		add_gap := func() {
-			add(layout.Spacer{Width: bar_gap_dp}.Layout)
-		}
-
-		if gui.current != nil {
-			enabled := gui.can_change_day()
-			add(func(gtx layout.Context) layout.Dimensions {
-				return gui.layout_bar_button(gtx, &gui.previous_button, "Previous day", enabled && gui.current.has_previous)
-			})
-			add(func(gtx layout.Context) layout.Dimensions {
-				return gui.layout_bar_button(gtx, &gui.next_button, "Next day", enabled && gui.current.has_next)
-			})
-			add_gap()
-			add(gui.label_widget(gui.current.day.String(), color_text))
-			add_gap()
-			for index := range gui.current.tracks {
-				track := &gui.current.tracks[index]
-				add(func(gtx layout.Context) layout.Dimensions {
-					return gui.layout_device(gtx, track)
-				})
-				add_gap()
-			}
-		}
-
-		message, value := gui.status_message()
-		children = append(children, layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-			inset := layout.Inset{Left: bar_padding_dp}
-			if gui.current != nil {
-				inset.Left = 0
-			}
-			return inset.Layout(gtx, gui.label_widget(message, value))
-		}))
-		return layout.Flex{Alignment: layout.Middle}.Layout(gtx, children...)
-	})
-}
-
-func (gui *editor) status_message() (string, color.NRGBA) {
-	switch {
-	case gui.source.is_loading():
-		return "Loading...", color_text
-	case gui.problem != "":
-		return gui.problem, color_text_problem
-	case gui.current == nil:
-		return "Open a trkpt database to begin.", color_text
-	case len(gui.current.tracks) == 0:
-		return "No points on this day.", color_text
+	var children []layout.FlexChild
+	add := func(widget layout.Widget) {
+		children = append(children, layout.Rigid(widget))
 	}
-	return "", color_text
-}
-
-func (gui *editor) layout_device(gtx layout.Context, track *device_track) layout.Dimensions {
-	return layout.Flex{Alignment: layout.Middle}.Layout(
-		gtx,
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			side := gtx.Dp(device_dot_dp)
-			size := image.Pt(side, side)
-			paint.FillShape(
-				gtx.Ops,
-				device_color(track.device_index),
-				clip.Ellipse{Max: size}.Op(gtx.Ops),
-			)
-			return layout.Dimensions{Size: size}
-		}),
-		layout.Rigid(layout.Spacer{Width: device_dot_gap_dp}.Layout),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(max_device_name_dp))
-			return gui.label_widget(track.device_id, color_text)(gtx)
-		}),
-		layout.Rigid(gui.label_widget(": "+format_points(len(track.points)), color_text)),
-	)
-}
-
-func format_points(count int) string {
-	if count == 1 {
-		return "1 point"
+	add_gap := func(width unit.Dp) {
+		add(layout.Spacer{Width: width}.Layout)
 	}
-	return format_count(count) + " points"
-}
-
-// format_count adds commas between thousands.
-func format_count(count int) string {
-	digits := strconv.Itoa(count)
-	for position := len(digits) - 3; position > 0; position -= 3 {
-		digits = fmt.Sprintf("%s,%s", digits[:position], digits[position:])
+	if gui.current != nil {
+		add(func(gtx layout.Context) layout.Dimensions {
+			return gui.kit.button(gtx, &gui.previous_button, button_look{icon: "previous", is_disabled: !gui.current.has_previous})
+		})
+		add(func(gtx layout.Context) layout.Dimensions {
+			return gui.kit.button(gtx, &gui.next_button, button_look{icon: "next", is_disabled: !gui.current.has_next})
+		})
+		add_gap(ui_gap_dp)
+		add(gui.kit.label_widget(gui.describe_view(), theme.text))
+		add_gap(ui_wide_gap_dp)
+	} else {
+		add_gap(ui_padding_dp)
 	}
-	return digits
-}
+	children = append(children, layout.Flexed(1, gui.layout_status))
 
-// layout_bar draws a bar across the window, with a border between it and the map
-// above.
-func (gui *editor) layout_bar(gtx layout.Context, contents layout.Widget) layout.Dimensions {
-	size := image.Pt(gtx.Constraints.Max.X, gtx.Dp(bar_height_dp))
-	border := max(1, gtx.Dp(1))
-	paint.FillShape(gtx.Ops, color_bar, clip.Rect{Max: size}.Op())
-	paint.FillShape(gtx.Ops, color_bar_border, clip.Rect{Max: image.Pt(size.X, border)}.Op())
-
-	defer op.Offset(image.Pt(0, border)).Push(gtx.Ops).Pop()
-	gtx.Constraints = layout.Constraints{
-		Min: image.Pt(0, size.Y-border),
-		Max: image.Pt(size.X, size.Y-border),
-	}
-	contents(gtx)
+	gtx.Constraints.Min = image.Pt(size.X, size.Y-one_dp(gtx))
+	gtx.Constraints.Max = gtx.Constraints.Min
+	layout.Flex{Alignment: layout.Middle}.Layout(gtx, children...)
 	return layout.Dimensions{Size: size}
 }
 
-// layout_bar_button fills at least the minimum size it is given.
-func (gui *editor) layout_bar_button(
-	gtx layout.Context,
-	button *widget.Clickable,
-	label string,
-	enabled bool,
-) layout.Dimensions {
-	return button.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		value := color_text
-		background := color_bar
-		if !enabled {
-			value = color_text_disabled
-		} else if button.Hovered() {
-			background = color_bar_hover
-		}
-
-		minimum := gtx.Constraints.Min
-		recorder := op.Record(gtx.Ops)
-		gtx.Constraints.Min = image.Point{}
-		dimensions := layout.Inset{Left: bar_padding_dp, Right: bar_padding_dp}.Layout(
-			gtx, gui.label_widget(label, value),
-		)
-		contents := recorder.Stop()
-
-		size := image.Pt(max(minimum.X, dimensions.Size.X), max(minimum.Y, dimensions.Size.Y))
-		paint.FillShape(gtx.Ops, background, clip.Rect{Max: size}.Op())
-		defer op.Offset(image.Pt(0, (size.Y-dimensions.Size.Y)/2)).Push(gtx.Ops).Pop()
-		contents.Add(gtx.Ops)
-		return layout.Dimensions{Size: size}
-	})
+// describe_view says what is showing, such as a day or a range of times.
+func (gui *editor) describe_view() string {
+	return describe_times(gui.times, gui.location)
 }
 
-func (gui *editor) label_widget(label string, value color.NRGBA) layout.Widget {
-	return func(gtx layout.Context) layout.Dimensions {
-		gtx.Constraints.Min = image.Point{}
-		return widget.Label{MaxLines: 1}.Layout(
-			gtx,
-			gui.shaper,
-			font.Font{},
-			unit.Sp(bar_text_size),
-			label,
-			text_material(gtx.Ops, value),
-		)
+func (gui *editor) layout_status(gtx layout.Context) layout.Dimensions {
+	message, value := "", theme.text_faded
+	switch {
+	case gui.problem != "":
+		message, value = gui.problem, theme.problem
+	case gui.source.is_loading():
+		message = "Loading..."
+	case gui.current == nil:
+		message = "Open a trkpt database to begin."
+	case len(gui.shown) == 0 && len(gui.current.tracks) > 0:
+		message = "Every point in this range is hidden."
+	case len(gui.shown) == 0:
+		message = "There are no points in this range."
 	}
+	return gui.kit.label(gtx, message, value)
 }

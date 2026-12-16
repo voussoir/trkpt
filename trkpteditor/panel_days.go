@@ -1,0 +1,107 @@
+package main
+
+import (
+	"time"
+
+	"gioui.org/io/key"
+	"gioui.org/layout"
+	"gioui.org/widget"
+)
+
+const day_row_dp = 26
+
+type days_panel struct {
+	list    widget.List
+	rows    []day_summary
+	buttons []widget.Clickable
+	// What the rows were made from, to notice when they need to be made again.
+	version  int
+	location *time.Location
+	// Where a span begins, when Shift is held.
+	anchor     day
+	has_anchor bool
+}
+
+func (gui *editor) update_days() {
+	snapshot := gui.density.snapshot()
+	panel := &gui.days
+	if panel.version == snapshot.version && panel.location == gui.location {
+		return
+	}
+	panel.version = snapshot.version
+	panel.location = gui.location
+	panel.rows = snapshot.days(gui.location)
+	if len(panel.buttons) < len(panel.rows) {
+		panel.buttons = make([]widget.Clickable, len(panel.rows))
+	}
+}
+
+func (gui *editor) layout_days_panel(gtx layout.Context) layout.Dimensions {
+	gui.update_days()
+	panel := &gui.days
+	for index := range panel.rows {
+		for {
+			click, ok := panel.buttons[index].Update(gtx)
+			if !ok {
+				break
+			}
+			gui.click_day(panel.rows[index].day, click.Modifiers.Contain(key.ModShift))
+		}
+	}
+
+	if len(panel.rows) == 0 {
+		message := ""
+		if gui.density.snapshot().loading {
+			message = "Finding days with points..."
+		}
+		return layout.UniformInset(ui_padding_dp).Layout(gtx, gui.kit.label_widget(message, theme.text_faded))
+	}
+	return gui.kit.list(gtx, &panel.list, len(panel.rows), func(gtx layout.Context, index int) layout.Dimensions {
+		return gui.layout_day_row(gtx, &panel.buttons[index], panel.rows[index])
+	})
+}
+
+func (gui *editor) click_day(clicked day, extend bool) {
+	panel := &gui.days
+	if !extend || !panel.has_anchor {
+		panel.anchor = clicked
+		panel.has_anchor = true
+		gui.show_day(clicked)
+		return
+	}
+	first, last := panel.anchor, clicked
+	if last.before(first) {
+		first, last = last, first
+	}
+	gui.show_times(time_range{
+		start: first.times(gui.location).start,
+		end:   last.times(gui.location).end,
+	}, true)
+}
+
+func (gui *editor) layout_day_row(gtx layout.Context, button *widget.Clickable, summary day_summary) layout.Dimensions {
+	times := summary.day.times(gui.location)
+	is_selected := times.start < gui.times.end && times.end > gui.times.start
+	return gui.kit.row(gtx, button, day_row_dp, is_selected, func(gtx layout.Context) layout.Dimensions {
+		children := []layout.FlexChild{
+			layout.Flexed(1, gui.kit.label_widget(summary.day.String(), theme.text)),
+		}
+		for device, count := range summary.counts {
+			if count == 0 || len(summary.counts) == 1 {
+				continue
+			}
+			children = append(children,
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return gui.kit.dot(gtx, device_color(device))
+				}),
+				layout.Rigid(layout.Spacer{Width: ui_gap_dp / 2}.Layout),
+			)
+		}
+		children = append(children,
+			layout.Rigid(layout.Spacer{Width: ui_gap_dp}.Layout),
+			layout.Rigid(gui.kit.small_label_widget(format_count(summary.total), theme.text_faded)),
+			layout.Rigid(layout.Spacer{Width: ui_gap_dp}.Layout),
+		)
+		return layout.Flex{Alignment: layout.Middle}.Layout(gtx, children...)
+	})
+}

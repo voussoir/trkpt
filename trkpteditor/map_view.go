@@ -31,6 +31,8 @@ const (
 
 	double_click_time     = 400 * time.Millisecond
 	double_click_distance = 6
+	// A click can move this far without counting as dragging the map.
+	click_distance_dp = 4
 
 	// How many zoom levels out to look for a tile to show while one is loading.
 	max_placeholder_levels = 6
@@ -44,25 +46,26 @@ const (
 	zoom_button_gap_dp = 8
 )
 
-var (
-	color_map_empty     = color.NRGBA{R: 0xdd, G: 0xdd, B: 0xdd, A: 0xff}
-	color_map_label     = color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xcc}
-	color_map_text      = color.NRGBA{R: 0x22, G: 0x22, B: 0x22, A: 0xff}
-	color_map_problem   = color.NRGBA{R: 0xb3, G: 0x26, B: 0x1e, A: 0xff}
-	color_button        = color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xff}
-	color_button_hover  = color.NRGBA{R: 0xee, G: 0xee, B: 0xee, A: 0xff}
-	color_button_border = color.NRGBA{R: 0x99, G: 0x99, B: 0x99, A: 0xff}
-)
-
 type map_view struct {
 	camera map_camera
 	tiles  *tile_store
 	tracks *track_layer
 	shaper *text.Shaper
 
+	homepoints      []homepoint
+	hide_homepoints bool
+	selected_home   int64
+	has_home        bool
+	selected_point  *trkpt
+	searched_area   *area
+
+	// on_click is called when the map is clicked without being dragged.
+	on_click func(x float64, y float64)
+
 	// Fitting waits for the next frame, when the size of the map is known.
 	fit_requested bool
 
+	home_icon          *widget.Icon
 	zoom_in_icon       *widget.Icon
 	zoom_out_icon      *widget.Icon
 	zoom_in_button     widget.Clickable
@@ -72,6 +75,7 @@ type map_view struct {
 	dragging      bool
 	drag_pointer  pointer.ID
 	drag_position f32.Point
+	drag_distance float64
 
 	last_press_time     time.Duration
 	last_press_position f32.Point
@@ -84,15 +88,11 @@ func new_map_view(tiles *tile_store, shaper *text.Shaper) *map_view {
 		tiles:         tiles,
 		tracks:        new_track_layer(),
 		shaper:        shaper,
+		on_click:      func(float64, float64) {},
+		home_icon:     must_load_icon("homepoint"),
 		zoom_in_icon:  must_load_icon("zoom_in"),
 		zoom_out_icon: must_load_icon("zoom_out"),
 	}
-}
-
-// show_tracks replaces the tracks and moves the map to show all of them.
-func (view *map_view) show_tracks(tracks []device_track) {
-	view.tracks.set_tracks(tracks)
-	view.fit_requested = true
 }
 
 func (view *map_view) layout(gtx layout.Context) layout.Dimensions {
@@ -111,9 +111,12 @@ func (view *map_view) layout(gtx layout.Context) layout.Dimensions {
 	// inside it, the map would also receive every click on them.
 	area := clip.Rect{Max: size}.Push(gtx.Ops)
 	event.Op(gtx.Ops, view)
-	paint.Fill(gtx.Ops, color_map_empty)
+	paint.Fill(gtx.Ops, theme.map_empty)
 	view.draw_tiles(gtx.Ops)
+	view.layout_area(gtx)
+	view.layout_homepoints(gtx)
 	view.tracks.layout(gtx, &view.camera)
+	view.layout_selected_point(gtx)
 	area.Pop()
 
 	view.layout_zoom_buttons(gtx)
@@ -161,16 +164,23 @@ func (view *map_view) handle_pointer(gtx layout.Context) {
 			view.dragging = true
 			view.drag_pointer = moved.PointerID
 			view.drag_position = moved.Position
+			view.drag_distance = 0
 			view.handle_double_click(gtx, moved)
 
 		case pointer.Drag:
 			if !view.dragging || moved.PointerID != view.drag_pointer {
 				continue
 			}
-			view.camera.pan(moved.Position.Sub(view.drag_position))
+			delta := moved.Position.Sub(view.drag_position)
+			view.drag_distance += math.Hypot(float64(delta.X), float64(delta.Y))
+			view.camera.pan(delta)
 			view.drag_position = moved.Position
 
 		case pointer.Release, pointer.Cancel:
+			if view.dragging && moved.Kind == pointer.Release &&
+				view.drag_distance <= float64(gtx.Dp(click_distance_dp)) {
+				view.on_click(float64(moved.Position.X), float64(moved.Position.Y))
+			}
 			view.dragging = false
 		}
 	}
@@ -362,18 +372,18 @@ func layout_icon_button(
 	size := image.Pt(side, side)
 	gtx.Constraints = layout.Exact(size)
 	button.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		background := color_button
+		background := theme.background
 		if button.Hovered() {
-			background = color_button_hover
+			background = theme.hover
 		}
-		paint.FillShape(gtx.Ops, color_button_border, clip.Rect{Max: size}.Op())
+		paint.FillShape(gtx.Ops, theme.border, clip.Rect{Max: size}.Op())
 		paint.FillShape(gtx.Ops, background, clip.Rect(image.Rect(1, 1, side-1, side-1)).Op())
 		pointer.CursorPointer.Add(gtx.Ops)
 
 		return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			icon_side := gtx.Dp(zoom_icon_dp)
 			gtx.Constraints = layout.Exact(image.Pt(icon_side, icon_side))
-			return icon.Layout(gtx, color_map_text)
+			return icon.Layout(gtx, theme.text)
 		})
 	})
 }
@@ -383,7 +393,7 @@ func (view *map_view) layout_attribution(gtx layout.Context) {
 	layout.SE.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		return view.attribution_button.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			pointer.CursorPointer.Add(gtx.Ops)
-			return view.layout_map_label(gtx, attribution, color_map_text)
+			return view.layout_map_label(gtx, attribution, theme.text)
 		})
 	})
 }
@@ -397,7 +407,7 @@ func (view *map_view) layout_problem(gtx layout.Context) {
 	layout.SW.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		// Leave room for the attribution.
 		gtx.Constraints.Max.X /= 2
-		return view.layout_map_label(gtx, "Couldn't load map tiles: "+problem, color_map_problem)
+		return view.layout_map_label(gtx, "Couldn't load map tiles: "+problem, theme.problem)
 	})
 }
 
@@ -421,13 +431,7 @@ func (view *map_view) layout_map_label(
 	})
 	contents := recorder.Stop()
 
-	paint.FillShape(gtx.Ops, color_map_label, clip.Rect{Max: dimensions.Size}.Op())
+	paint.FillShape(gtx.Ops, theme.map_label, clip.Rect{Max: dimensions.Size}.Op())
 	contents.Add(gtx.Ops)
 	return dimensions
-}
-
-func text_material(operations *op.Ops, value color.NRGBA) op.CallOp {
-	recorder := op.Record(operations)
-	paint.ColorOp{Color: value}.Add(operations)
-	return recorder.Stop()
 }
