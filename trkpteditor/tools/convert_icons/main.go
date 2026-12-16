@@ -21,12 +21,18 @@ import (
 	"golang.org/x/image/math/f32"
 )
 
-const source_folder = "../app/src/main/res/drawable"
 const destination_folder = "icons"
+
+// The second folder is for icons that the Android app doesn't have.
+var source_folders = []string{
+	"../app/src/main/res/drawable",
+	"tools/convert_icons/new_icons",
+}
 
 var icon_names = map[string]string{
 	"delete":          "ic_delete_24dp",
 	"end_here":        "ic_end_here_24dp",
+	"eraser":          "ic_eraser_24dp",
 	"export":          "ic_save_to_storage_24dp",
 	"homepoint":       "ic_homepoint_24dp",
 	"interpolate":     "ic_interpolate_24dp",
@@ -66,7 +72,7 @@ type android_vector struct {
 func main() {
 	log.SetFlags(0)
 	for name, source := range icon_names {
-		data, err := os.ReadFile(filepath.Join(source_folder, source+".xml"))
+		data, err := read_icon(source + ".xml")
 		if err != nil {
 			log.Fatal(err)
 		}
@@ -80,6 +86,16 @@ func main() {
 		}
 	}
 	log.Printf("Converted %d icons.", len(icon_names))
+}
+
+func read_icon(filename string) (data []byte, err error) {
+	for _, folder := range source_folders {
+		data, err = os.ReadFile(filepath.Join(folder, filename))
+		if err == nil {
+			return data, nil
+		}
+	}
+	return nil, err
 }
 
 // convert_vector fails on any feature it does not support, so that an icon is
