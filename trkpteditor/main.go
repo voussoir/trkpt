@@ -5,6 +5,7 @@ package main
 
 import (
 	"errors"
+	"io"
 	"log"
 	"os"
 	"sync/atomic"
@@ -58,8 +59,13 @@ func run(path string) error {
 	gui.set_menu_checked = menu_bar.set_checked
 	gui.handle_shortcuts = !menus_handle_shortcuts
 
-	chooser := new_file_chooser(window)
-	gui.choose_file = chooser.choose
+	dialogs := new_file_dialogs(window)
+	gui.choose_file = func() { dialogs.open(gui.open) }
+	gui.save_gpx = func(name string, tracks []device_track) {
+		dialogs.save(name, func(file io.WriteCloser, path string) error {
+			return export_gpx(file, path, tracks)
+		}, gui.finish_export)
+	}
 
 	if path != "" {
 		gui.open(path)
@@ -68,13 +74,11 @@ func run(path string) error {
 	var operations op.Ops
 	for {
 		event := window.Event()
-		chooser.dialogs.ListenEvents(event)
+		dialogs.system.ListenEvents(event)
 		menu_bar.handle_event(event)
 		switch event := event.(type) {
 		case app.FrameEvent:
-			if chosen := chooser.take_path(); chosen != "" {
-				gui.open(chosen)
-			}
+			dialogs.finish()
 			for _, action := range menu_bar.take() {
 				gui.handle_menu(action)
 			}
@@ -87,56 +91,98 @@ func run(path string) error {
 	}
 }
 
-// A file_chooser shows the system's file dialog without stopping the window
-// from being drawn.
-type file_chooser struct {
-	window  *app.Window
-	dialogs *explorer.Explorer
+// file_dialogs shows the system's dialogs without stopping the window from being
+// drawn.
+type file_dialogs struct {
+	window *app.Window
+	system *explorer.Explorer
+	// Only one dialog can be open at a time.
 	is_open atomic.Bool
-	chosen  chan string
+	// What to do with the results. These run between frames.
+	results chan func()
 }
 
-func new_file_chooser(window *app.Window) *file_chooser {
-	return &file_chooser{
+func new_file_dialogs(window *app.Window) *file_dialogs {
+	return &file_dialogs{
 		window:  window,
-		dialogs: explorer.NewExplorer(window),
-		chosen:  make(chan string, 1),
+		system:  explorer.NewExplorer(window),
+		results: make(chan func(), 1),
 	}
 }
 
-func (chooser *file_chooser) choose() {
-	if !chooser.is_open.CompareAndSwap(false, true) {
+// show runs a dialog in the background. The function it is given returns what to
+// do afterwards, or nil if the dialog was cancelled.
+func (dialogs *file_dialogs) show(dialog func() func()) {
+	if !dialogs.is_open.CompareAndSwap(false, true) {
 		return
 	}
 	go func() {
-		defer chooser.is_open.Store(false)
-		file, err := chooser.dialogs.ChooseFile(".db")
-		if errors.Is(err, explorer.ErrUserDecline) {
-			return
+		defer dialogs.is_open.Store(false)
+		if result := dialog(); result != nil {
+			dialogs.results <- result
+			dialogs.window.Invalidate()
 		}
-		if err != nil {
-			log.Printf("Choosing a file: %v", err)
-			return
-		}
-		defer file.Close()
-
-		// SQLite needs the path rather than the contents.
-		named, ok := file.(interface{ Name() string })
-		if !ok {
-			log.Printf("Choosing a file: the dialog did not provide a path")
-			return
-		}
-		chooser.chosen <- named.Name()
-		chooser.window.Invalidate()
 	}()
 }
 
-// take_path returns each chosen path once, or "" if there is nothing new.
-func (chooser *file_chooser) take_path() string {
+// finish must be called for every frame.
+func (dialogs *file_dialogs) finish() {
 	select {
-	case path := <-chooser.chosen:
-		return path
+	case result := <-dialogs.results:
+		result()
 	default:
-		return ""
+	}
+}
+
+func (dialogs *file_dialogs) open(opened func(path string)) {
+	dialogs.show(func() func() {
+		file, err := dialogs.system.ChooseFile(".db")
+		if err != nil {
+			log_dialog_error(err)
+			return nil
+		}
+		defer file.Close()
+		path, ok := path_of(file)
+		if !ok {
+			log.Printf("The file dialog did not provide a path.")
+			return nil
+		}
+		return func() { opened(path) }
+	})
+}
+
+func (dialogs *file_dialogs) save(
+	name string,
+	write func(file io.WriteCloser, path string) error,
+	finished func(path string, err error),
+) {
+	dialogs.show(func() func() {
+		file, err := dialogs.system.CreateFile(name)
+		if errors.Is(err, explorer.ErrUserDecline) {
+			return nil
+		}
+		if err != nil {
+			return func() { finished(name, err) }
+		}
+		path, ok := path_of(file)
+		if !ok {
+			path = name
+		}
+		err = write(file, path)
+		return func() { finished(path, err) }
+	})
+}
+
+func path_of(file any) (string, bool) {
+	named, ok := file.(interface{ Name() string })
+	if !ok {
+		return "", false
+	}
+	return named.Name(), true
+}
+
+func log_dialog_error(err error) {
+	if !errors.Is(err, explorer.ErrUserDecline) {
+		log.Printf("Choosing a file: %v", err)
 	}
 }

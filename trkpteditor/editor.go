@@ -44,6 +44,7 @@ type editor struct {
 
 	// The window provides these, so that tests can run without one.
 	choose_file      func()
+	save_gpx         func(name string, tracks []device_track)
 	set_title        func(string)
 	quit             func()
 	set_menu_enabled func(menu_action, bool)
@@ -54,6 +55,8 @@ type editor struct {
 	location *time.Location
 	current  *loaded_view
 	problem  string
+	// Something that went well, which is worth mentioning.
+	notice string
 	// The range that should be showing. It can be ahead of what has loaded.
 	times time_range
 	// The next range to load, once the loader is free.
@@ -97,6 +100,7 @@ func new_editor(view *map_view, source *loader, density *density_index, shaper *
 		kit:              kit,
 		panels:           new_panel_area(kit),
 		choose_file:      func() {},
+		save_gpx:         func(string, []device_track) {},
 		set_title:        func(string) {},
 		quit:             func() {},
 		set_menu_enabled: func(menu_action, bool) {},
@@ -291,6 +295,7 @@ func (gui *editor) refresh_shown() {
 			}
 		}
 	}
+	gui.notice = ""
 	gui.view.tracks.set_tracks(gui.shown)
 	if selected := gui.view.selected_point; selected != nil && !gui.is_shown(*selected) {
 		gui.view.selected_point = nil
@@ -322,6 +327,17 @@ func (gui *editor) click_map(x float64, y float64) {
 	}
 }
 
+// finish_export reports the result of exporting.
+func (gui *editor) finish_export(path string, err error) {
+	gui.notice = ""
+	gui.problem = ""
+	if err != nil {
+		gui.problem = err.Error()
+		return
+	}
+	gui.notice = "Exported " + filepath.Base(path)
+}
+
 // settings_changed is called when there is something new to remember.
 func (gui *editor) settings_changed() {}
 
@@ -345,6 +361,7 @@ func (gui *editor) layout(gtx layout.Context) layout.Dimensions {
 
 func (gui *editor) update_menu() {
 	gui.set_menu_enabled(menu_fit_track, len(gui.shown) > 0)
+	gui.set_menu_enabled(menu_export, len(gui.shown) > 0)
 	gui.set_menu_enabled(menu_previous_day, gui.current != nil)
 	gui.set_menu_enabled(menu_next_day, gui.current != nil)
 	gui.set_menu_enabled(menu_when_was_i_here, gui.current != nil)
@@ -368,6 +385,12 @@ func (gui *editor) handle_menu(action menu_action) {
 	switch action {
 	case menu_open:
 		gui.choose_file()
+	case menu_export:
+		// These tracks are never changed, only replaced, so they can be written
+		// while the map moves on to something else.
+		if len(gui.shown) > 0 {
+			gui.save_gpx(suggest_gpx_name(gui.shown, gui.location), gui.shown)
+		}
 	case menu_quit:
 		gui.quit()
 	case menu_zoom_in:
@@ -512,6 +535,8 @@ func (gui *editor) layout_status(gtx layout.Context) layout.Dimensions {
 		message, value = gui.problem, theme.problem
 	case gui.source.is_loading():
 		message = "Loading..."
+	case gui.notice != "":
+		message = gui.notice
 	case gui.current == nil:
 		message = "Open a trkpt database to begin."
 	case len(gui.shown) == 0 && len(gui.current.tracks) > 0:

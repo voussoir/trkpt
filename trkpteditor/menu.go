@@ -27,6 +27,7 @@ const (
 	menu_homepoints
 	menu_details
 	menu_when_was_i_here
+	menu_export
 )
 
 // menu_panels are the items that show and hide panels.
@@ -64,6 +65,7 @@ type menu struct {
 func application_menus(include_quit bool) []menu {
 	file := menu{title: "&File", items: []menu_item{
 		{action: menu_open, label: "&Open...", shortcut: "O"},
+		{action: menu_export, label: "&Export to GPX...", shortcut: "E"},
 	}}
 	if include_quit {
 		file.items = append(file.items, menu_separator, menu_item{action: menu_quit, label: "&Quit", shortcut: "Q"})
