@@ -6,8 +6,12 @@ import (
 	"path/filepath"
 	"time"
 
+	"gioui.org/io/event"
 	"gioui.org/io/key"
+	"gioui.org/io/pointer"
 	"gioui.org/layout"
+	"gioui.org/op"
+	"gioui.org/op/clip"
 	"gioui.org/text"
 	"gioui.org/widget"
 )
@@ -517,13 +521,34 @@ func (gui *editor) layout(gtx layout.Context) layout.Dimensions {
 	gui.update_menu()
 
 	size := gtx.Constraints.Max
+	// Everything is inside this area, so it receives every click as well.
+	defer clip.Rect{Max: size}.Push(gtx.Ops).Pop()
+	event.Op(gtx.Ops, gui)
 	fill(gtx, image.Rectangle{Max: size}, theme.background)
 	toolbar_height := gtx.Dp(toolbar_height_dp)
 	place(gtx, image.Rect(0, 0, size.X, toolbar_height), gui.layout_toolbar)
 	place(gtx, image.Rect(0, toolbar_height, size.X, size.Y), func(gtx layout.Context) layout.Dimensions {
 		return gui.panels.layout(gtx, gui.view.layout)
 	})
+	if gui.was_clicked(gtx) || (gui.wanted != nil && gui.current != nil && !gui.source.is_loading()) {
+		gtx.Execute(op.InvalidateCmd{})
+	}
 	return layout.Dimensions{Size: size}
+}
+
+// was_clicked is whether a mouse button was pressed or released anywhere. Each part
+// of the window handles its own clicks as it is drawn, which can change parts that
+// were already drawn, or choose something to load. Without drawing another frame,
+// that wouldn't be noticed until the mouse moved.
+func (gui *editor) was_clicked(gtx layout.Context) bool {
+	clicked := false
+	for {
+		_, ok := gtx.Event(pointer.Filter{Target: gui, Kinds: pointer.Press | pointer.Release | pointer.Cancel})
+		if !ok {
+			return clicked
+		}
+		clicked = true
+	}
 }
 
 func (gui *editor) update_menu() {
