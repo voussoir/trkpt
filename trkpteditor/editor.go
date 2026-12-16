@@ -20,7 +20,7 @@ import (
 const (
 	toolbar_height_dp = 36
 	ui_wide_gap_dp    = 14
-	go_to_width_dp    = 200
+	go_to_width_dp    = 180
 )
 
 // A device_layer is how one device is shown, like a layer in a drawing program.
@@ -68,6 +68,14 @@ type editor struct {
 	shown []device_track
 	// The statistics of each of those tracks.
 	stats []track_stats
+	// The points that would be showing if they weren't erased.
+	erased_tracks *track_layer
+
+	edits    *edit_log
+	stroke   *stroke
+	controls editing_controls
+	// A database was opened on purpose, even if it is the same one again.
+	is_opening bool
 
 	previous_button widget.Clickable
 	next_button     widget.Clickable
@@ -109,6 +117,11 @@ func new_editor(view *map_view, source *loader, density *density_index, shaper *
 		set_menu_checked: func(menu_action, bool) {},
 		location:         time.Local,
 	}
+	gui.edits = new_edit_log()
+	gui.erased_tracks = new_track_layer()
+	view.on_stroke = gui.continue_stroke
+	view.on_stroke_end = gui.end_stroke
+	view.layout_controls = gui.layout_brush_panel
 	gui.visits.alone = -1
 	gui.go_to_field.SingleLine = true
 	gui.go_to_field.Submit = true
@@ -145,9 +158,11 @@ func (gui *editor) reset_panels() {
 	zone_state.X, zone_state.Y = 1<<16, 1<<16
 }
 
+// open replaces the open database, and forgets any edits.
 func (gui *editor) open(path string) {
 	gui.problem = ""
 	gui.wanted = nil
+	gui.is_opening = true
 	gui.source.open_latest(path, gui.location)
 }
 
@@ -214,6 +229,8 @@ func (gui *editor) handle_loading() {
 }
 
 func (gui *editor) handle_result(result *load_result) {
+	is_opening := gui.is_opening
+	gui.is_opening = false
 	if result.err != nil {
 		// Whatever was open before stays open.
 		gui.problem = result.err.Error()
@@ -224,20 +241,22 @@ func (gui *editor) handle_result(result *load_result) {
 		return
 	}
 
-	if result.view.area != nil && len(result.view.tracks) == 0 {
+	gui.view.end_stroke(false)
+	if result.view.area != nil && gui.view.tool != tool_restore && !gui.has_remaining(result.view.tracks) {
 		gui.problem = "There are no points in this area."
 		return
 	}
 
 	was_shown := gui.times
-	is_new := gui.current == nil || gui.current.path != result.view.path
+	is_new := is_opening || gui.current == nil || gui.current.path != result.view.path
 	gui.current = result.view
 	if is_new {
+		gui.edits = new_edit_log()
 		gui.devices = nil
 		gui.visits = visits_panel{alone: -1}
 		gui.deselect()
 		gui.density.start(result.view.path)
-		gui.set_title(filepath.Base(result.view.path) + " - " + program_name)
+		gui.update_title()
 	}
 	gui.update_devices(result.view.device_ids)
 	if gui.wanted == nil {
@@ -279,6 +298,7 @@ func (gui *editor) update_devices(device_ids []string) {
 // refresh_shown must be called after anything that changes which points are
 // visible.
 func (gui *editor) refresh_shown() {
+	var erased []device_track
 	gui.shown = nil
 	gui.stats = nil
 	gui.view.searched_area = nil
@@ -291,7 +311,12 @@ func (gui *editor) refresh_shown() {
 			if gui.is_here() {
 				track.points = gui.visits.visible_points(index, track.points)
 			}
-			track.points = filter_times(track.points, gui.times)
+			remaining, erased_points := gui.edits.split(filter_times(track.points, gui.times))
+			if len(erased_points) > 0 {
+				track.points = erased_points
+				erased = append(erased, track)
+			}
+			track.points = remaining
 			if len(track.points) > 0 {
 				gui.shown = append(gui.shown, track)
 				gui.stats = append(gui.stats, measure_track(track.points))
@@ -300,9 +325,33 @@ func (gui *editor) refresh_shown() {
 	}
 	gui.notice = ""
 	gui.view.tracks.set_tracks(gui.shown)
+	gui.set_erased(erased)
 	if selected := gui.view.selected_point; selected != nil && !gui.is_shown(*selected) {
 		gui.view.selected_point = nil
 	}
+}
+
+func (gui *editor) set_erased(tracks []device_track) {
+	gui.erased_tracks.set_tracks(tracks)
+	var dots []dot
+	for _, track := range gui.erased_tracks.tracks {
+		for _, position := range track.points {
+			dots = append(dots, dot{position: position, device_index: track.source.device_index})
+		}
+	}
+	gui.view.erased.set(dots)
+}
+
+// has_remaining is whether any of the points haven't been erased.
+func (gui *editor) has_remaining(tracks []device_track) bool {
+	for _, track := range tracks {
+		for index := range track.points {
+			if !gui.edits.is_deleted(&track.points[index]) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (gui *editor) is_shown(point trkpt) bool {
@@ -350,6 +399,7 @@ func (gui *editor) layout(gtx layout.Context) layout.Dimensions {
 	gui.handle_loading()
 	gui.handle_keys(gtx)
 	gui.handle_toolbar(gtx)
+	gui.handle_editing(gtx)
 	gui.update_menu()
 
 	size := gtx.Constraints.Max
@@ -367,6 +417,11 @@ func (gui *editor) layout(gtx layout.Context) layout.Dimensions {
 func (gui *editor) update_menu() {
 	gui.set_menu_enabled(menu_fit_track, len(gui.shown) > 0)
 	gui.set_menu_enabled(menu_export, len(gui.shown) > 0)
+	gui.set_menu_enabled(menu_undo, len(gui.edits.undo_steps) > 0)
+	gui.set_menu_enabled(menu_redo, len(gui.edits.redo_steps) > 0)
+	gui.set_menu_checked(menu_move, gui.view.tool == tool_move)
+	gui.set_menu_checked(menu_eraser, gui.view.tool == tool_eraser)
+	gui.set_menu_checked(menu_restore, gui.view.tool == tool_restore)
 	gui.set_menu_enabled(menu_previous_day, gui.current != nil)
 	gui.set_menu_enabled(menu_next_day, gui.current != nil)
 	gui.set_menu_enabled(menu_when_was_i_here, gui.current != nil)
@@ -391,6 +446,16 @@ func (gui *editor) handle_menu(action menu_action) {
 	switch action {
 	case menu_open:
 		gui.choose_file()
+	case menu_undo:
+		gui.undo()
+	case menu_redo:
+		gui.redo()
+	case menu_move:
+		gui.set_tool(tool_move)
+	case menu_eraser:
+		gui.set_tool(tool_eraser)
+	case menu_restore:
+		gui.set_tool(tool_restore)
 	case menu_export:
 		// These tracks are never changed, only replaced, so they can be written
 		// while the map moves on to something else.
@@ -445,6 +510,9 @@ func (gui *editor) handle_keys(gtx layout.Context) {
 				continue
 			}
 			filter := key.Filter{Name: item.shortcut, Required: key.ModShortcut}
+			if item.has_shift {
+				filter.Required |= key.ModShift
+			}
 			if item.shortcut == "+" {
 				// Plus needs Shift on some keyboards.
 				filter.Optional = key.ModShift
@@ -518,6 +586,8 @@ func (gui *editor) layout_toolbar(gtx layout.Context) layout.Dimensions {
 				icon: "when_was_i_here", label: "When was I here", is_selected: gui.is_here(),
 			})
 		})
+		add_gap(ui_gap_dp)
+		add(gui.layout_tool_buttons)
 		add_gap(ui_wide_gap_dp)
 		add(gui.kit.label_widget(gui.describe_view(), theme.text))
 		add_gap(ui_wide_gap_dp)
@@ -525,6 +595,10 @@ func (gui *editor) layout_toolbar(gtx layout.Context) layout.Dimensions {
 		add_gap(ui_padding_dp)
 	}
 	children = append(children, layout.Flexed(1, gui.layout_status))
+	if gui.current != nil {
+		add(gui.layout_undo_buttons)
+		add_gap(ui_gap_dp)
+	}
 	add(func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints = layout.Exact(image.Pt(gtx.Dp(go_to_width_dp), size.Y-2*gtx.Dp(5)))
 		return gui.kit.text_field(gtx, &gui.go_to_field, "Go to latitude, longitude", gui.go_to_problem)
@@ -558,7 +632,7 @@ func (gui *editor) layout_status(gtx layout.Context) layout.Dimensions {
 	case gui.current == nil:
 		message = "Open a trkpt database to begin."
 	case len(gui.shown) == 0 && len(gui.current.tracks) > 0:
-		message = "Every point in this range is hidden."
+		message = "Every point in this range is hidden or erased."
 	case len(gui.shown) == 0:
 		message = "There are no points in this range."
 	}

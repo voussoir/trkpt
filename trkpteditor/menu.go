@@ -1,6 +1,7 @@
 package main
 
 import (
+	"runtime"
 	"strings"
 	"sync"
 
@@ -30,6 +31,11 @@ const (
 	menu_export
 	menu_dark_mode
 	menu_reset_panels
+	menu_undo
+	menu_redo
+	menu_move
+	menu_eraser
+	menu_restore
 )
 
 // menu_panels are the items that show and hide panels.
@@ -48,6 +54,8 @@ type menu_item struct {
 	label string
 	// The shortcut is used with Ctrl, or with Cmd on a Mac.
 	shortcut key.Name
+	// Whether Shift is needed as well.
+	has_shift bool
 }
 
 // menu_separator is a line between items.
@@ -72,6 +80,20 @@ func application_menus(include_quit bool) []menu {
 	if include_quit {
 		file.items = append(file.items, menu_separator, menu_item{action: menu_quit, label: "&Quit", shortcut: "Q"})
 	}
+	// This is what each platform's own programs use.
+	redo := menu_item{action: menu_redo, label: "&Redo", shortcut: "Y"}
+	if runtime.GOOS == "darwin" {
+		redo.shortcut = "Z"
+		redo.has_shift = true
+	}
+	edit := menu{title: "&Edit", items: []menu_item{
+		{action: menu_undo, label: "&Undo", shortcut: "Z"},
+		redo,
+		menu_separator,
+		{action: menu_move, label: "&Move map (M)"},
+		{action: menu_eraser, label: "&Eraser (E)"},
+		{action: menu_restore, label: "Restore &brush (R)"},
+	}}
 	view := menu{title: "&View", items: []menu_item{
 		{action: menu_zoom_in, label: "Zoom &in", shortcut: "+"},
 		{action: menu_zoom_out, label: "Zoom &out", shortcut: "-"},
@@ -92,7 +114,7 @@ func application_menus(include_quit bool) []menu {
 		menu_separator,
 		{action: menu_dark_mode, label: "Dar&k mode", shortcut: "D"},
 	}}
-	return []menu{file, view}
+	return []menu{file, edit, view}
 }
 
 func without_mnemonic(label string) string {
@@ -105,6 +127,9 @@ func (item menu_item) windows_label() string {
 		return item.label
 	}
 	shortcut := strings.NewReplacer("+", "Plus", "-", "Minus").Replace(string(item.shortcut))
+	if item.has_shift {
+		shortcut = "Shift+" + shortcut
+	}
 	return item.label + "\tCtrl+" + shortcut
 }
 

@@ -22,12 +22,16 @@ func TestMenuItemsAreDistinct(t *testing.T) {
 				continue
 			}
 			letter := strings.ToLower(after[:1])
-			if letters[letter] || actions[item.action] || (item.shortcut != "" && shortcuts[string(item.shortcut)]) {
+			shortcut := string(item.shortcut)
+			if item.has_shift {
+				shortcut = "Shift+" + shortcut
+			}
+			if letters[letter] || actions[item.action] || (shortcut != "" && shortcuts[shortcut]) {
 				t.Errorf("%q repeats the letter, action or shortcut of another item", item.label)
 			}
 			letters[letter] = true
 			actions[item.action] = true
-			shortcuts[string(item.shortcut)] = true
+			shortcuts[shortcut] = true
 		}
 	}
 }

@@ -166,6 +166,42 @@ func (layer *track_layer) find_point(camera *map_camera, x float64, y float64, l
 	return found, ok
 }
 
+// visit_brush finds every point that a round brush touches while moving in a
+// straight line. The radius is in world units.
+func (layer *track_layer) visit_brush(
+	from world_point,
+	to world_point,
+	radius float64,
+	visit func(source *device_track, index int, position world_point),
+) {
+	top := math.Min(from.y, to.y) - radius
+	bottom := math.Max(from.y, to.y) + radius
+	move_x := to.x - from.x
+	move_y := to.y - from.y
+	length_squared := move_x*move_x + move_y*move_y
+	for track_index := range layer.tracks {
+		track := &layer.tracks[track_index]
+		for index, point := range track.points {
+			if point.y < top || point.y > bottom {
+				continue
+			}
+			x := point.x - from.x
+			x -= math.Round(x)
+			y := point.y - from.y
+			// How far along the line the brush is when it is nearest.
+			along := 0.0
+			if length_squared > 0 {
+				along = math.Max(0, math.Min(1, (x*move_x+y*move_y)/length_squared))
+			}
+			x -= along * move_x
+			y -= along * move_y
+			if x*x+y*y <= radius*radius {
+				visit(&track.source, index, point)
+			}
+		}
+	}
+}
+
 // find_segment returns the times of the first and last points of the segment
 // that contains a point.
 func (layer *track_layer) find_segment(point trkpt) (start int64, end int64, ok bool) {
@@ -356,14 +392,8 @@ func (layer *track_layer) draw_lines(track *drawn_track, width float32) {
 	}
 }
 
-// draw_points draws each point as an octagon, which looks round at this size
-// and needs far fewer calculations than a circle.
 func (layer *track_layer) draw_points(track *drawn_track, radius float32) {
-	var corners [8]f32.Point
-	for index := range corners {
-		angle := (float64(index) + 0.5) * math.Pi / 4
-		corners[index] = f32.Pt(radius*float32(math.Cos(angle)), radius*float32(math.Sin(angle)))
-	}
+	corners := octagon(float64(radius))
 
 	drawn := make(map[image.Point]bool)
 	var path clip.Path

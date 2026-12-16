@@ -31,11 +31,17 @@ type density_index struct {
 	mutex      sync.Mutex
 	cancel     context.CancelFunc
 	device_ids []string
-	// For each device, in order of time.
-	counts  [][]density_count
-	loading bool
+	// For each device, in order of time. These are from the database.
+	counts [][]density_count
+	// Changes to those counts from edits, by device and bucket.
+	adjustments map[string]map[int64]int32
+	loading     bool
 	// This goes up every time there is something new.
 	version int
+
+	// The counts with the adjustments added, and the version they are for.
+	merged         [][]density_count
+	merged_version int
 }
 
 func new_density_index(changed func()) *density_index {
@@ -60,6 +66,7 @@ func (index *density_index) start(path string) {
 	index.cancel = cancel
 	index.device_ids = nil
 	index.counts = nil
+	index.adjustments = nil
 	index.loading = true
 	index.version++
 	index.mutex.Unlock()
@@ -72,6 +79,49 @@ func (index *density_index) start(path string) {
 			log.Printf("Counting the points in %s: %v", path, err)
 		}
 	}()
+}
+
+// adjust counts points that were restored, or with a negative direction, erased.
+func (index *density_index) adjust(points []trkpt, direction int32) {
+	index.mutex.Lock()
+	defer index.mutex.Unlock()
+	if index.adjustments == nil {
+		index.adjustments = make(map[string]map[int64]int32)
+	}
+	for _, point := range points {
+		device := index.adjustments[point.device_id]
+		if device == nil {
+			device = make(map[int64]int32)
+			index.adjustments[point.device_id] = device
+		}
+		device[point.time/density_bucket] += direction
+	}
+	index.version++
+}
+
+// merge_counts adds adjustments to counts. Buckets that become empty are left out.
+func merge_counts(counts []density_count, adjustments map[int64]int32) []density_count {
+	if len(adjustments) == 0 {
+		return counts
+	}
+	merged := make([]density_count, 0, len(counts)+len(adjustments))
+	added := make(map[int64]bool, len(adjustments))
+	for _, count := range counts {
+		if adjustment, ok := adjustments[count.number]; ok {
+			added[count.number] = true
+			count.count += adjustment
+		}
+		if count.count > 0 {
+			merged = append(merged, count)
+		}
+	}
+	for number, adjustment := range adjustments {
+		if adjustment > 0 && !added[number] {
+			merged = append(merged, density_count{number: number, count: adjustment})
+		}
+	}
+	sort.Slice(merged, func(a int, b int) bool { return merged[a].number < merged[b].number })
+	return merged
 }
 
 // update makes a change unless a newer database has been opened.
@@ -180,9 +230,16 @@ type density_snapshot struct {
 func (index *density_index) snapshot() density_snapshot {
 	index.mutex.Lock()
 	defer index.mutex.Unlock()
+	if index.merged == nil || index.merged_version != index.version {
+		index.merged = make([][]density_count, len(index.counts))
+		for device, counts := range index.counts {
+			index.merged[device] = merge_counts(counts, index.adjustments[index.device_ids[device]])
+		}
+		index.merged_version = index.version
+	}
 	return density_snapshot{
 		device_ids: index.device_ids,
-		counts:     append([][]density_count(nil), index.counts...),
+		counts:     index.merged,
 		loading:    index.loading,
 		version:    index.version,
 	}

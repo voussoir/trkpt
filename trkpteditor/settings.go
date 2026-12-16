@@ -14,6 +14,7 @@ type settings struct {
 	DarkMode       bool                     `json:"dark_mode"`
 	HideHomepoints bool                     `json:"hide_homepoints"`
 	HideTimeline   bool                     `json:"hide_timeline"`
+	BrushRadius    float32                  `json:"brush_radius"`
 	TileURL        string                   `json:"tile_url"`
 	Panels         map[panel_id]panel_state `json:"panels"`
 	LeftDock       saved_dock               `json:"left_dock"`
@@ -98,6 +99,7 @@ func (gui *editor) current_settings() settings {
 		DarkMode:       theme.is_dark,
 		HideHomepoints: gui.view.hide_homepoints,
 		HideTimeline:   gui.timeline.is_closed,
+		BrushRadius:    gui.view.brush_radius,
 		TileURL:        gui.view.tiles.url_template,
 		Panels:         make(map[panel_id]panel_state),
 		LeftDock:       save_dock(&gui.panels.left),
@@ -123,6 +125,10 @@ func (gui *editor) apply_settings(saved *settings) {
 	gui.set_dark_mode(saved.DarkMode)
 	gui.view.hide_homepoints = saved.HideHomepoints
 	gui.timeline.is_closed = saved.HideTimeline
+	if saved.BrushRadius > 0 {
+		gui.view.brush_radius = saved.BrushRadius
+		gui.view.resize_brush(1)
+	}
 	for id, state := range saved.Panels {
 		if current, ok := gui.panels.panels[id]; ok && state.Width > 0 && state.Height > 0 {
 			current.state = state

@@ -3,7 +3,8 @@ package main
 import "sort"
 
 // A visit is a run of one device's points inside the area that was searched,
-// with no gap longer than stop_over_threshold.
+// with no gap longer than stop_over_threshold. Erased points still count towards
+// this, so that erasing the middle of a long stay doesn't turn it into two visits.
 type visit struct {
 	// The position of the track in loaded_view.tracks, and the range of its
 	// points: from first up to but not including last.
@@ -16,11 +17,10 @@ type visit struct {
 	start_time   int64
 	end_time     int64
 
-	is_hidden bool
-}
+	// The number of points that haven't been erased.
+	count int
 
-func (value *visit) count() int {
-	return value.last - value.first
+	is_hidden bool
 }
 
 // find_visits lists the latest visits first.

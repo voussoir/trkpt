@@ -66,7 +66,12 @@ func (bar *native_menu) handle_event(received event.Event) {
 					continue
 				}
 				with_c_string(without_mnemonic(item.label), func(label *C.char) {
-					with_c_string(strings.ToLower(string(item.shortcut)), func(shortcut *C.char) {
+					// An uppercase letter means that Shift is needed.
+					shortcut := strings.ToLower(string(item.shortcut))
+					if item.has_shift {
+						shortcut = strings.ToUpper(shortcut)
+					}
+					with_c_string(shortcut, func(shortcut *C.char) {
 						C.trkpteditor_menu_add_item(label, shortcut, C.int(item.action))
 					})
 				})

@@ -113,7 +113,13 @@ func count_in_area(t *testing.T, connection *sql.DB, bounds area) int {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return len(found)
+	count := 0
+	for _, point := range found {
+		if point.deleted == 0 {
+			count++
+		}
+	}
+	return count
 }
 
 func TestTriggersMaintainRtree(t *testing.T) {

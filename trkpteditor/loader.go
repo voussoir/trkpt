@@ -191,6 +191,7 @@ func (source *loader) open_area(path string, bounds area) {
 		}
 		view.area = &bounds
 		view.tracks = split_by_device(points, view.device_ids)
+		// This includes erased points, so that they can be restored.
 		view.times = times_of_tracks(view.tracks)
 		return nil
 	})

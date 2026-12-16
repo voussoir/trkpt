@@ -10,6 +10,7 @@ import (
 	"gioui.org/f32"
 	"gioui.org/font"
 	"gioui.org/io/event"
+	"gioui.org/io/key"
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
 	"gioui.org/op"
@@ -59,6 +60,28 @@ type map_view struct {
 	selected_point  *trkpt
 	searched_area   *area
 
+	tool map_tool
+	// The size of the brush on screen, in dp.
+	brush_radius float32
+	// Holding the space bar moves the map while another tool is chosen.
+	is_space_held bool
+	cursor        f32.Point
+	has_cursor    bool
+	is_stroking   bool
+	stroke_from   world_point
+	// Points that are erased, while the restore brush is showing them.
+	erased *dot_layer
+	// Points that the current stroke has touched.
+	touched *dot_layer
+	// on_stroke is called for each movement of the brush. The radius is in world
+	// units.
+	on_stroke func(from world_point, to world_point, radius float64)
+	// on_stroke_end is called when the button is released, or with false if the
+	// stroke should be abandoned.
+	on_stroke_end func(is_finished bool)
+	// layout_controls draws over the map.
+	layout_controls layout.Widget
+
 	// on_click is called when the map is clicked without being dragged.
 	on_click func(x float64, y float64)
 
@@ -76,6 +99,8 @@ type map_view struct {
 	drag_pointer  pointer.ID
 	drag_position f32.Point
 	drag_distance float64
+	// Whether this could still turn out to be a click.
+	is_click bool
 
 	last_press_time     time.Duration
 	last_press_position f32.Point
@@ -88,7 +113,15 @@ func new_map_view(tiles *tile_store, shaper *text.Shaper) *map_view {
 		tiles:         tiles,
 		tracks:        new_track_layer(),
 		shaper:        shaper,
+		brush_radius:  default_brush_radius,
+		erased:        new_dot_layer(true),
+		touched:       new_dot_layer(true),
 		on_click:      func(float64, float64) {},
+		on_stroke:     func(world_point, world_point, float64) {},
+		on_stroke_end: func(bool) {},
+		layout_controls: func(gtx layout.Context) layout.Dimensions {
+			return layout.Dimensions{}
+		},
 		home_icon:     must_load_icon("homepoint"),
 		zoom_in_icon:  must_load_icon("zoom_in"),
 		zoom_out_icon: must_load_icon("zoom_out"),
@@ -116,14 +149,20 @@ func (view *map_view) layout(gtx layout.Context) layout.Dimensions {
 	view.layout_area(gtx)
 	// This is the same order as trkpt.
 	view.tracks.layout_lines(gtx, &view.camera)
+	if view.tool == tool_restore {
+		view.erased.layout(gtx, &view.camera)
+	}
 	view.layout_homepoints(gtx)
 	view.tracks.layout_markers(gtx, &view.camera)
 	view.layout_selected_point(gtx)
+	view.touched.layout(gtx, &view.camera)
+	view.layout_brush(gtx)
 	area.Pop()
 
 	view.layout_zoom_buttons(gtx)
 	view.layout_attribution(gtx)
 	view.layout_problem(gtx)
+	view.layout_controls(gtx)
 	return layout.Dimensions{Size: size}
 }
 
@@ -142,8 +181,9 @@ func (view *map_view) handle_buttons(gtx layout.Context) {
 func (view *map_view) handle_pointer(gtx layout.Context) {
 	for {
 		received, ok := gtx.Event(pointer.Filter{
-			Target:  view,
-			Kinds:   pointer.Press | pointer.Drag | pointer.Release | pointer.Cancel | pointer.Scroll,
+			Target: view,
+			Kinds: pointer.Press | pointer.Drag | pointer.Release | pointer.Cancel | pointer.Scroll |
+				pointer.Move | pointer.Enter | pointer.Leave,
 			ScrollY: pointer.ScrollRange{Min: math.MinInt32, Max: math.MaxInt32},
 		})
 		if !ok {
@@ -155,21 +195,47 @@ func (view *map_view) handle_pointer(gtx layout.Context) {
 		}
 
 		switch moved.Kind {
+		case pointer.Enter, pointer.Move, pointer.Press, pointer.Drag:
+			view.cursor = moved.Position
+			view.has_cursor = true
+		case pointer.Leave:
+			view.has_cursor = view.is_stroking
+		}
+
+		switch moved.Kind {
 		case pointer.Scroll:
 			zoom := view.camera.zoom - float64(moved.Scroll.Y)/scroll_per_zoom_level
 			view.camera.zoom_at(zoom, float64(moved.Position.X), float64(moved.Position.Y))
 
 		case pointer.Press:
-			if view.dragging || moved.Buttons != pointer.ButtonPrimary {
+			if view.dragging || view.is_stroking {
+				continue
+			}
+			// Otherwise the space bar would press the last button that was clicked.
+			gtx.Execute(key.FocusCmd{})
+			if moved.Buttons == pointer.ButtonPrimary && view.is_brush_ready() {
+				view.drag_pointer = moved.PointerID
+				view.begin_stroke(moved.Position)
+				continue
+			}
+			// The middle button always moves the map.
+			if moved.Buttons != pointer.ButtonPrimary && moved.Buttons != pointer.ButtonTertiary {
 				continue
 			}
 			view.dragging = true
+			view.is_click = moved.Buttons == pointer.ButtonPrimary && view.tool == tool_move
 			view.drag_pointer = moved.PointerID
 			view.drag_position = moved.Position
 			view.drag_distance = 0
-			view.handle_double_click(gtx, moved)
+			if view.is_click {
+				view.handle_double_click(gtx, moved)
+			}
 
 		case pointer.Drag:
+			if view.is_stroking && moved.PointerID == view.drag_pointer {
+				view.continue_stroke(moved.Position)
+				continue
+			}
 			if !view.dragging || moved.PointerID != view.drag_pointer {
 				continue
 			}
@@ -179,7 +245,11 @@ func (view *map_view) handle_pointer(gtx layout.Context) {
 			view.drag_position = moved.Position
 
 		case pointer.Release, pointer.Cancel:
-			if view.dragging && moved.Kind == pointer.Release &&
+			if view.is_stroking {
+				view.end_stroke(moved.Kind == pointer.Release)
+				continue
+			}
+			if view.dragging && view.is_click && moved.Kind == pointer.Release &&
 				view.drag_distance <= float64(gtx.Dp(click_distance_dp)) {
 				view.on_click(float64(moved.Position.X), float64(moved.Position.Y))
 			}

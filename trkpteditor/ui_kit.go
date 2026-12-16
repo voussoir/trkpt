@@ -46,7 +46,8 @@ func new_ui_kit(shaper *text.Shaper) *ui_kit {
 	kit.style.Shaper = shaper
 	kit.style.TextSize = ui_text_size
 	for _, name := range []string{
-		"end_here", "export", "homepoint", "isolate_segment", "lock", "start_here", "when_was_i_here",
+		"end_here", "eraser", "export", "homepoint", "isolate_segment", "lock", "save", "start_here",
+		"undo", "when_was_i_here",
 	} {
 		kit.icons[name] = must_load_icon(name)
 	}
@@ -56,8 +57,11 @@ func new_ui_kit(shaper *text.Shaper) *ui_kit {
 		"checked":   icons.ToggleCheckBox,
 		"close":     icons.NavigationClose,
 		"hidden":    icons.ActionVisibilityOff,
+		"move_map":  icons.ActionPanTool,
 		"next":      icons.NavigationChevronRight,
 		"previous":  icons.NavigationChevronLeft,
+		"redo":      icons.ContentRedo,
+		"restore":   icons.ImageBrush,
 		"unchecked": icons.ToggleCheckBoxOutlineBlank,
 		"unlocked":  icons.ActionLockOpen,
 		"visible":   icons.ActionVisibility,

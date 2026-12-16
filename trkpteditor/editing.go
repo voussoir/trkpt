@@ -1,0 +1,304 @@
+package main
+
+import (
+	"image"
+	"math"
+	"path/filepath"
+
+	"gioui.org/io/key"
+	"gioui.org/layout"
+	"gioui.org/op"
+	"gioui.org/unit"
+	"gioui.org/widget"
+	"gioui.org/widget/material"
+)
+
+const (
+	brush_panel_width_dp  = 250
+	brush_panel_height_dp = 64
+)
+
+// A stroke is being drawn with the eraser or the restore brush.
+type stroke struct {
+	deleted bool
+	touched map[int64]bool
+	points  []trkpt
+}
+
+type editing_controls struct {
+	move_button    widget.Clickable
+	eraser_button  widget.Clickable
+	restore_button widget.Clickable
+	undo_button    widget.Clickable
+	redo_button    widget.Clickable
+	size_slider    widget.Float
+	blocker        int
+}
+
+func (gui *editor) set_tool(tool map_tool) {
+	gui.view.end_stroke(false)
+	gui.view.tool = tool
+	if tool != tool_move {
+		gui.deselect()
+	}
+	// The visits that are completely erased are only listed for restoring.
+	gui.update_visit_rows()
+}
+
+func (gui *editor) continue_stroke(from world_point, to world_point, radius float64) {
+	view := gui.view
+	if gui.stroke == nil {
+		gui.stroke = &stroke{deleted: view.tool == tool_eraser, touched: make(map[int64]bool)}
+	}
+	current := gui.stroke
+	layer := view.tracks
+	if !current.deleted {
+		layer = gui.erased_tracks
+	}
+	layer.visit_brush(from, to, radius, func(source *device_track, index int, position world_point) {
+		point := source.points[index]
+		if current.touched[point.id] || gui.devices[source.device_index].is_locked {
+			return
+		}
+		current.touched[point.id] = true
+		current.points = append(current.points, point)
+		view.touched.add(dot{position: position, device_index: source.device_index})
+	})
+}
+
+func (gui *editor) end_stroke(is_finished bool) {
+	current := gui.stroke
+	gui.stroke = nil
+	gui.view.touched.set(nil)
+	if !is_finished || current == nil || len(current.points) == 0 {
+		return
+	}
+	step := edit_step{points: current.points, deleted: current.deleted}
+	gui.edits.add(step)
+	gui.after_edit(step.points, step.deleted)
+}
+
+// after_edit updates everything that depends on which points are erased.
+func (gui *editor) after_edit(points []trkpt, deleted bool) {
+	direction := int32(1)
+	if deleted {
+		direction = -1
+	}
+	gui.density.adjust(points, direction)
+	gui.problem = ""
+	gui.count_visits()
+	gui.refresh_shown()
+	gui.update_title()
+}
+
+func (gui *editor) undo() {
+	gui.view.end_stroke(false)
+	if step, ok := gui.edits.undo(); ok {
+		gui.after_edit(step.points, !step.deleted)
+	}
+}
+
+func (gui *editor) redo() {
+	gui.view.end_stroke(false)
+	if step, ok := gui.edits.redo(); ok {
+		gui.after_edit(step.points, step.deleted)
+	}
+}
+
+func (gui *editor) count_visits() {
+	panel := &gui.visits
+	if panel.here == nil {
+		return
+	}
+	for index := range panel.visits {
+		value := &panel.visits[index]
+		points := panel.here.tracks[value.track].points[value.first:value.last]
+		value.count = 0
+		for position := range points {
+			if !gui.edits.is_deleted(&points[position]) {
+				value.count++
+			}
+		}
+	}
+}
+
+func (gui *editor) has_unsaved() bool {
+	return gui.edits.unsaved_count() > 0
+}
+
+func (gui *editor) update_title() {
+	if gui.current == nil {
+		return
+	}
+	title := filepath.Base(gui.current.path)
+	if gui.has_unsaved() {
+		title += "*"
+	}
+	gui.set_title(title + " - " + program_name)
+}
+
+// is_typing is whether letters should go to a text field instead of choosing
+// tools.
+func (gui *editor) is_typing(gtx layout.Context) bool {
+	for _, field := range []*widget.Editor{
+		&gui.go_to_field, &gui.zones.filter,
+		&gui.timeline.start_field.editor, &gui.timeline.end_field.editor,
+	} {
+		if gtx.Focused(field) {
+			return true
+		}
+	}
+	return false
+}
+
+func (gui *editor) handle_tool_keys(gtx layout.Context) {
+	for {
+		received, ok := gtx.Event(
+			key.Filter{Name: key.NameSpace},
+			key.Filter{Name: key.NameEscape},
+			key.Filter{Name: "M"},
+			key.Filter{Name: "E"},
+			key.Filter{Name: "R"},
+			key.Filter{Name: "["},
+			key.Filter{Name: "]"},
+		)
+		if !ok {
+			return
+		}
+		pressed, ok := received.(key.Event)
+		if !ok {
+			continue
+		}
+		if pressed.Name == key.NameSpace {
+			gui.view.is_space_held = pressed.State == key.Press && !gui.is_typing(gtx)
+			continue
+		}
+		if pressed.State != key.Press || gui.is_typing(gtx) {
+			continue
+		}
+		switch pressed.Name {
+		case key.NameEscape:
+			if gui.view.is_stroking {
+				gui.view.end_stroke(false)
+			} else {
+				gui.set_tool(tool_move)
+			}
+		case "M":
+			gui.set_tool(tool_move)
+		case "E":
+			gui.set_tool(tool_eraser)
+		case "R":
+			gui.set_tool(tool_restore)
+		case "[":
+			gui.view.resize_brush(1 / brush_step)
+		case "]":
+			gui.view.resize_brush(brush_step)
+		}
+	}
+}
+
+func (gui *editor) handle_editing(gtx layout.Context) {
+	gui.handle_tool_keys(gtx)
+	controls := &gui.controls
+	for controls.move_button.Clicked(gtx) {
+		gui.set_tool(tool_move)
+	}
+	for controls.eraser_button.Clicked(gtx) {
+		gui.set_tool(tool_eraser)
+	}
+	for controls.restore_button.Clicked(gtx) {
+		gui.set_tool(tool_restore)
+	}
+	for controls.undo_button.Clicked(gtx) {
+		gui.undo()
+	}
+	for controls.redo_button.Clicked(gtx) {
+		gui.redo()
+	}
+}
+
+func (gui *editor) layout_tool_buttons(gtx layout.Context) layout.Dimensions {
+	controls := &gui.controls
+	button := func(clickable *widget.Clickable, icon string, tool map_tool) layout.FlexChild {
+		return layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return gui.kit.button(gtx, clickable, button_look{icon: icon, is_selected: gui.view.tool == tool})
+		})
+	}
+	return layout.Flex{Alignment: layout.Middle}.Layout(
+		gtx,
+		button(&controls.move_button, "move_map", tool_move),
+		button(&controls.eraser_button, "eraser", tool_eraser),
+		button(&controls.restore_button, "restore", tool_restore),
+	)
+}
+
+func (gui *editor) layout_undo_buttons(gtx layout.Context) layout.Dimensions {
+	controls := &gui.controls
+	button := func(clickable *widget.Clickable, look button_look) layout.FlexChild {
+		return layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return gui.kit.button(gtx, clickable, look)
+		})
+	}
+	return layout.Flex{Alignment: layout.Middle}.Layout(
+		gtx,
+		button(&controls.undo_button, button_look{icon: "undo", is_disabled: len(gui.edits.undo_steps) == 0}),
+		button(&controls.redo_button, button_look{icon: "redo", is_disabled: len(gui.edits.redo_steps) == 0}),
+	)
+}
+
+// layout_brush_panel shows the size of the brush, at the top left of the map.
+func (gui *editor) layout_brush_panel(gtx layout.Context) layout.Dimensions {
+	view := gui.view
+	if view.tool == tool_move {
+		return layout.Dimensions{}
+	}
+	slider := &gui.controls.size_slider
+	smallest, largest := math.Log(smallest_brush), math.Log(largest_brush)
+	if slider.Update(gtx) {
+		view.brush_radius = float32(math.Exp(smallest + float64(slider.Value)*(largest-smallest)))
+	} else if !slider.Dragging() {
+		slider.Value = float32((math.Log(float64(view.brush_radius)) - smallest) / (largest - smallest))
+	}
+
+	name := "Eraser"
+	if view.tool == tool_restore {
+		name = "Restore brush"
+	}
+	message, message_color := format_distance(view.brush_meters())+" wide", theme.text_faded
+	if gui.is_everything_locked() {
+		message, message_color = "Every visible device is locked", theme.problem
+	}
+
+	margin := gtx.Dp(map_margin_dp)
+	size := image.Pt(
+		min(gtx.Dp(brush_panel_width_dp), gtx.Constraints.Max.X-2*margin),
+		gtx.Dp(brush_panel_height_dp),
+	)
+	defer op.Offset(image.Pt(margin, margin)).Push(gtx.Ops).Pop()
+	fill(gtx, image.Rectangle{Max: size}, theme.background)
+	stroke_rectangle(gtx, image.Rectangle{Max: size}, one_dp(gtx), theme.border)
+	block_pointer(gtx, size, &gui.controls.blocker)
+	padding := gtx.Dp(ui_padding_dp)
+	half := size.Y / 2
+	place(gtx, image.Rect(padding, gtx.Dp(4), size.X-padding, half), func(gtx layout.Context) layout.Dimensions {
+		return layout.Flex{Alignment: layout.Middle}.Layout(
+			gtx,
+			layout.Rigid(gui.kit.label_widget(name, theme.text)),
+			layout.Rigid(layout.Spacer{Width: unit.Dp(ui_gap_dp)}.Layout),
+			layout.Flexed(1, gui.kit.small_label_widget(message, message_color)),
+		)
+	})
+	place(gtx, image.Rect(0, half, size.X, size.Y-gtx.Dp(2)), func(gtx layout.Context) layout.Dimensions {
+		return material.Slider(gui.kit.style, slider).Layout(gtx)
+	})
+	return layout.Dimensions{Size: size}
+}
+
+func (gui *editor) is_everything_locked() bool {
+	for _, device := range gui.devices {
+		if device.is_visible && !device.is_locked {
+			return false
+		}
+	}
+	return len(gui.devices) > 0
+}

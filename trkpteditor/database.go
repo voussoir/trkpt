@@ -58,10 +58,13 @@ type trkpt struct {
 	accuracy float64
 	ele      sql.NullFloat64
 	sat      sql.NullInt64
+	// The value in the database. There may also be an unsaved edit, so use
+	// edit_log.is_deleted to find out whether to show this point.
+	deleted int64
 }
 
 const trkpt_columns = "trkpt.id, trkpt.device_id, trkpt.time, trkpt.lat, trkpt.lon, " +
-	"trkpt.provider, trkpt.accuracy, trkpt.ele, trkpt.sat"
+	"trkpt.provider, trkpt.accuracy, trkpt.ele, trkpt.sat, trkpt.deleted"
 
 type area struct {
 	north float64
@@ -141,7 +144,7 @@ func scan_trkpts(rows *sql.Rows) ([]trkpt, error) {
 		var point trkpt
 		err := rows.Scan(
 			&point.id, &point.device_id, &point.time, &point.lat, &point.lon,
-			&point.provider, &point.accuracy, &point.ele, &point.sat,
+			&point.provider, &point.accuracy, &point.ele, &point.sat, &point.deleted,
 		)
 		if err != nil {
 			return nil, err
@@ -153,7 +156,8 @@ func scan_trkpts(rows *sql.Rows) ([]trkpt, error) {
 	return found, rows.Err()
 }
 
-// select_trkpts_in_area finds every point inside the area, from any date.
+// select_trkpts_in_area finds every point inside the area, from any date. This
+// includes deleted points, so that they can be restored.
 //
 // The R-tree stores 32-bit floats, so it can only narrow down the candidates.
 // The exact columns are checked as well.
@@ -178,7 +182,7 @@ func select_trkpts_in_area(
 			AND trkpt.lat >= ?3
 			AND trkpt.lat <= ?4
 			AND trkpt.accuracy <= ?5
-			AND trkpt.deleted = 0
+			AND trkpt.deleted IS NOT NULL
 		ORDER BY trkpt.device_id ASC, trkpt.time ASC
 		`,
 		bounds.west, bounds.east, bounds.south, bounds.north, max_accuracy,
@@ -190,7 +194,7 @@ func select_trkpts_in_area(
 }
 
 // select_trkpts_between finds one device's points from start_time up to but not
-// including end_time.
+// including end_time. This includes deleted points too.
 func select_trkpts_between(
 	ctx context.Context,
 	connection *sql.DB,
@@ -204,7 +208,7 @@ func select_trkpts_between(
 		`
 		SELECT `+trkpt_columns+`
 		FROM trkpt
-		WHERE device_id = ? AND time >= ? AND time < ? AND accuracy <= ? AND deleted = 0
+		WHERE device_id = ? AND time >= ? AND time < ? AND accuracy <= ? AND deleted IS NOT NULL
 		ORDER BY time ASC
 		`,
 		device_id, start_time, end_time, max_accuracy,

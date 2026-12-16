@@ -54,6 +54,7 @@ func (gui *editor) receive_visits(view *loaded_view) {
 		row_buttons:  make([]widget.Clickable, len(visits)),
 		tick_buttons: make([]widget.Clickable, len(visits)),
 	}
+	gui.count_visits()
 	gui.panels.show(panel_visits)
 }
 
@@ -113,6 +114,10 @@ func (gui *editor) update_visit_rows() {
 			continue
 		}
 		if value.device_index < len(gui.devices) && !gui.devices[value.device_index].is_visible {
+			continue
+		}
+		// A visit that is completely erased is only useful for restoring it.
+		if value.count == 0 && gui.view.tool != tool_restore {
 			continue
 		}
 		panel.rows = append(panel.rows, index)
@@ -259,7 +264,7 @@ func (gui *editor) layout_visit_row(gtx layout.Context, index int) layout.Dimens
 			if value.is_hidden && !is_alone {
 				text_color = theme.text_faded
 			}
-			detail := fmt.Sprintf("%s, %s", format_duration(length), format_points(value.count()))
+			detail := fmt.Sprintf("%s, %s", format_duration(length), format_points(value.count))
 			if len(gui.devices) > 1 {
 				detail += ", " + value.device_id
 			}
