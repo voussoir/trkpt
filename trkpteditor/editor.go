@@ -63,6 +63,9 @@ type editor struct {
 
 	device_list widget.List
 	days        days_panel
+	timeline    timeline
+	zones       zones_panel
+	zone_button widget.Clickable
 }
 
 type wanted_times struct {
@@ -92,6 +95,7 @@ func new_editor(view *map_view, source *loader, density *density_index, shaper *
 func (gui *editor) add_panels() {
 	gui.panels.add(panel_devices, "Devices", 240, 200, gui.layout_devices_panel)
 	gui.panels.add(panel_days, "Days", 240, 320, gui.layout_days_panel)
+	gui.panels.add(panel_time_zone, "Time zone", 320, 360, gui.layout_zones_panel)
 	gui.reset_panels()
 }
 
@@ -103,6 +107,11 @@ func (gui *editor) reset_panels() {
 		{Panels: []panel_id{panel_days}, Active: panel_days, Weight: 0.7},
 	}}
 	gui.panels.right = dock{Width: 250}
+	// This only opens from the button on the timeline.
+	zone_state := &gui.panels.panels[panel_time_zone].state
+	zone_state.IsOpen = false
+	// The bottom right corner, since floating panels are kept inside.
+	zone_state.X, zone_state.Y = 1<<16, 1<<16
 }
 
 func (gui *editor) open(path string) {
@@ -167,6 +176,7 @@ func (gui *editor) handle_result(result *load_result) {
 		return
 	}
 
+	was_shown := gui.times
 	is_new := gui.current == nil || gui.current.path != result.view.path
 	gui.current = result.view
 	if is_new {
@@ -181,6 +191,12 @@ func (gui *editor) handle_result(result *load_result) {
 	gui.refresh_shown()
 	if result.view.should_fit {
 		gui.view.fit_requested = true
+		// Keep the timeline where it is if the new range is already in view.
+		window := gui.timeline.window
+		is_inside := gui.times.start >= window.start && gui.times.end <= window.end
+		if is_new || !is_inside || gui.times.end-gui.times.start != was_shown.end-was_shown.start {
+			gui.timeline.show(gui.times)
+		}
 	}
 }
 
@@ -228,7 +244,9 @@ func (gui *editor) layout(gtx layout.Context) layout.Dimensions {
 	fill(gtx, image.Rectangle{Max: size}, theme.background)
 	toolbar_height := gtx.Dp(toolbar_height_dp)
 	place(gtx, image.Rect(0, 0, size.X, toolbar_height), gui.layout_toolbar)
-	place(gtx, image.Rect(0, toolbar_height, size.X, size.Y), func(gtx layout.Context) layout.Dimensions {
+	timeline_top := size.Y - gui.timeline_height(gtx)
+	place(gtx, image.Rect(0, timeline_top, size.X, size.Y), gui.layout_timeline)
+	place(gtx, image.Rect(0, toolbar_height, size.X, timeline_top), func(gtx layout.Context) layout.Dimensions {
 		return gui.panels.layout(gtx, gui.view.layout)
 	})
 	return layout.Dimensions{Size: size}
@@ -241,6 +259,7 @@ func (gui *editor) update_menu() {
 	for action, id := range menu_panels {
 		gui.set_menu_checked(action, gui.panels.is_open(id))
 	}
+	gui.set_menu_checked(menu_timeline, !gui.timeline.is_closed)
 	gui.set_menu_checked(menu_hide_panels, gui.panels.is_hidden)
 }
 
@@ -269,6 +288,13 @@ func (gui *editor) handle_menu(action menu_action) {
 		gui.show_previous_day()
 	case menu_next_day:
 		gui.show_next_day()
+	case menu_timeline:
+		if gui.panels.is_hidden {
+			gui.panels.is_hidden = false
+			gui.timeline.is_closed = false
+		} else {
+			gui.timeline.is_closed = !gui.timeline.is_closed
+		}
 	case menu_hide_panels:
 		gui.panels.is_hidden = !gui.panels.is_hidden
 	}
@@ -307,6 +333,13 @@ func (gui *editor) handle_toolbar(gtx layout.Context) {
 	}
 	for gui.next_button.Clicked(gtx) {
 		gui.show_next_day()
+	}
+	for gui.zone_button.Clicked(gtx) {
+		if gui.panels.is_visible(panel_time_zone) {
+			gui.panels.hide(panel_time_zone)
+		} else {
+			gui.panels.show(panel_time_zone)
+		}
 	}
 }
 

@@ -20,6 +20,7 @@ const (
 	menu_previous_day
 	menu_next_day
 	menu_hide_panels
+	menu_timeline
 	menu_devices
 	menu_days
 )
@@ -70,6 +71,7 @@ func application_menus(include_quit bool) []menu {
 		menu_separator,
 		{action: menu_devices, label: "&Devices"},
 		{action: menu_days, label: "Da&ys"},
+		{action: menu_timeline, label: "&Timeline"},
 		{action: menu_hide_panels, label: "&Hide panels", shortcut: "\\"},
 	}}
 	return []menu{file, view}
