@@ -36,29 +36,33 @@ Not included: importing GPX, recording, merging databases, upgrading database sc
 - **Menu bar:** **File** contains Open, Save, Export to GPX and Quit. On a Mac, Quit is in the menu named after the program. **Edit** contains Undo, Redo and the tools. **View** shows or hides each panel and switches between light and dark. It also has Zoom in, Zoom out and Fit track.
 - **Toolbar:** previous and next day, When was I here, a description of what's showing, and a field for going to coordinates. It also has the tools, Undo, Redo, and Save with the number of unsaved changes. The size of the brush is shown over the map.
 - **Center:** the map.
-- **Panels:** Devices, Days, Visits, Homepoints and Details.
-- **Bottom:** the timeline, with typed start and end times. It can be collapsed, but it doesn't float.
+- **Panels:** Days, Visits, Homepoints, Details and Timeline.
 
 Light and dark apply to the map and interface together. Dark mode inverts the OSM tiles, as trkpt does.
 
 ### Panels
 
-Panels start docked: Devices on the left with Days, Visits and Homepoints as tabs below it, and Details on the right.
+Panels start docked: Days, Visits and Homepoints as tabs on the left, Details on the right, and Timeline along the bottom.
 
 - **Float:** drag a panel by its title bar, or a tab by its label, to detach it. It then floats over the map and can be moved anywhere inside the main window.
-- **Dock:** drag it back to the left or right edge.
+- **Dock:** drag it to the left, right or bottom edge. Dropping it on another panel's title makes it a tab there, and dropping it on either half of a docked panel puts it on that side.
 - **Close:** use the X in the title bar. The **View** menu brings it back.
-- **Hide everything:** Ctrl+\ (Cmd+\ on a Mac) hides all the panels and the timeline, so the map fills the window. Pressing it again restores them.
+- **Hide everything:** Ctrl+\ (Cmd+\ on a Mac) hides all the panels, so the map fills the window. Pressing it again restores them.
 
 Each panel's position, size and docked state are remembered. If the main window gets smaller, floating panels are moved to stay inside it. Clicks and brush strokes on a panel don't reach the map underneath.
 
 Panels can't leave the main window. Gio supports several windows but can't set their positions, so separate windows would need extra code for each platform.
 
-### Devices panel
+### Timeline panel
 
-Devices work like layers in a drawing program. Each row has the device's color and name, an eye to show or hide it, and a lock.
+The title bar has the typed start and end times, and the time zone. If the panel is too narrow, they move below the title.
 
-Every device starts visible and unlocked. Days that only have points from hidden devices are left out of the Days panel and skipped by the previous and next day buttons. Locked devices are shown in a faded font. They stay visible on the map, but editing tools don't affect them.
+Each device has a row, like the layers in a drawing program or the tracks in an audio editor. Beside the graph, it has the device's color and name, an eye to show or hide it, and a lock. When there are more devices than fit, the rows scroll.
+
+Every device starts visible and unlocked. Locked and hidden devices have faded names:
+
+- **Locked** devices stay visible, but editing tools don't affect them.
+- **Hidden** devices keep their rows, but the rows are empty. Days that only have their points are left out of the Days panel and skipped by the previous and next day buttons.
 
 ### Details panel
 

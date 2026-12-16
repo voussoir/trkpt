@@ -17,10 +17,13 @@ const test_panels_top = toolbar_height_dp
 func new_panels_tester(t *testing.T) *editor_tester {
 	tester := new_editor_tester(t)
 	tester.gui.panels.left.Groups = []*dock_group{
-		{Panels: []panel_id{panel_devices}, Active: panel_devices, Weight: 0.3},
+		{Panels: []panel_id{panel_visits}, Active: panel_visits, Weight: 0.3},
 		{Panels: []panel_id{panel_days}, Active: panel_days, Weight: 0.7},
 	}
 	tester.gui.panels.right.Groups = nil
+	tester.gui.panels.bottom.Groups = nil
+	// Short enough to have room to move in the test window.
+	tester.gui.panels.panels[panel_visits].state.Height = 200
 	tester.frame()
 	tester.frame()
 	return tester
@@ -47,11 +50,11 @@ func TestDraggingAPanelOutMakesItFloat(t *testing.T) {
 	tester.drag(f32.Pt(60, test_panels_top+14), f32.Pt(80, test_panels_top+20), f32.Pt(500, 300))
 
 	expect_dock(t, "left", panels.left, []panel_id{panel_days})
-	if !reflect.DeepEqual(panels.floating, []panel_id{panel_devices}) {
+	if !reflect.DeepEqual(panels.floating, []panel_id{panel_visits}) {
 		t.Fatalf("%v is floating", panels.floating)
 	}
 	// The title must still be under the mouse.
-	bounds := panels.floating_bounds(panels.panels[panel_devices])
+	bounds := panels.floating_bounds(panels.panels[panel_visits])
 	title := image.Rect(bounds.Min.X, bounds.Min.Y, bounds.Max.X, bounds.Min.Y+panel_title_dp)
 	if !image.Pt(500, 300-test_panels_top).In(title) {
 		t.Errorf("the title is at %v", title)
@@ -59,7 +62,7 @@ func TestDraggingAPanelOutMakesItFloat(t *testing.T) {
 
 	// Then move it while it floats.
 	tester.drag(f32.Pt(500, 300), f32.Pt(540, 330))
-	if moved := panels.floating_bounds(panels.panels[panel_devices]); moved != bounds.Add(image.Pt(40, 30)) {
+	if moved := panels.floating_bounds(panels.panels[panel_visits]); moved != bounds.Add(image.Pt(40, 30)) {
 		t.Errorf("it moved from %v to %v", bounds, moved)
 	}
 }
@@ -75,15 +78,17 @@ func TestASmallMovementDoesNotUndock(t *testing.T) {
 func TestDocking(t *testing.T) {
 	middle := f32.Pt(500, 300)
 	for _, example := range []struct {
-		name  string
-		drop  f32.Point
-		left  [][]panel_id
-		right [][]panel_id
+		name   string
+		drop   f32.Point
+		left   [][]panel_id
+		right  [][]panel_id
+		bottom [][]panel_id
 	}{
-		{"empty side", f32.Pt(990, 300), [][]panel_id{{panel_days}}, [][]panel_id{{panel_devices}}},
-		{"as a tab", f32.Pt(100, test_panels_top+10), [][]panel_id{{panel_days, panel_devices}}, nil},
-		{"above", f32.Pt(100, test_panels_top+100), [][]panel_id{{panel_devices}, {panel_days}}, nil},
-		{"below", f32.Pt(100, 560), [][]panel_id{{panel_days}, {panel_devices}}, nil},
+		{"empty side", f32.Pt(990, 300), [][]panel_id{{panel_days}}, [][]panel_id{{panel_visits}}, nil},
+		{"as a tab", f32.Pt(100, test_panels_top+10), [][]panel_id{{panel_days, panel_visits}}, nil, nil},
+		{"above", f32.Pt(100, test_panels_top+100), [][]panel_id{{panel_visits}, {panel_days}}, nil, nil},
+		{"bottom", f32.Pt(500, 590), [][]panel_id{{panel_days}}, nil, [][]panel_id{{panel_visits}}},
+		{"below", f32.Pt(100, 560), [][]panel_id{{panel_days}, {panel_visits}}, nil, nil},
 	} {
 		tester := new_panels_tester(t)
 		tester.drag(f32.Pt(60, test_panels_top+14), middle, example.drop)
@@ -96,21 +101,24 @@ func TestDocking(t *testing.T) {
 		if got := dock_layout(tester.gui.panels.right); !reflect.DeepEqual(got, example.right) {
 			t.Errorf("%s: the right dock has %v, want %v", example.name, got, example.right)
 		}
+		if got := dock_layout(tester.gui.panels.bottom); !reflect.DeepEqual(got, example.bottom) {
+			t.Errorf("%s: the bottom dock has %v, want %v", example.name, got, example.bottom)
+		}
 	}
 }
 
 func TestClosingAndReopeningAPanel(t *testing.T) {
 	tester := new_panels_tester(t)
 	tester.click(250-panel_title_dp/2, test_panels_top+panel_title_dp/2)
-	if tester.gui.panels.is_open(panel_devices) || tester.checked[menu_devices] {
+	if tester.gui.panels.is_open(panel_visits) || tester.checked[menu_visits] {
 		t.Fatal("the X did not close the panel")
 	}
-	tester.gui.handle_menu(menu_devices)
+	tester.gui.handle_menu(menu_visits)
 	tester.frame()
-	if !tester.gui.panels.is_open(panel_devices) || !tester.checked[menu_devices] {
+	if !tester.gui.panels.is_open(panel_visits) || !tester.checked[menu_visits] {
 		t.Error("the menu did not open the panel again")
 	}
-	expect_dock(t, "left", tester.gui.panels.left, []panel_id{panel_devices}, []panel_id{panel_days})
+	expect_dock(t, "left", tester.gui.panels.left, []panel_id{panel_visits}, []panel_id{panel_days})
 }
 
 func TestHidePanelsGivesTheMapTheWindow(t *testing.T) {
@@ -157,8 +165,8 @@ func TestResizingPanels(t *testing.T) {
 	tester := new_panels_tester(t)
 	panels := tester.gui.panels
 	tester.drag(f32.Pt(249, 400), f32.Pt(300, 400))
-	if !close_to(float64(panels.left.Width), 300, 2) {
-		t.Errorf("the dock is %v wide, want 300", panels.left.Width)
+	if !close_to(float64(panels.left.Size), 300, 2) {
+		t.Errorf("the dock is %v wide, want 300", panels.left.Size)
 	}
 
 	border := panels.group_bounds[panels.left.Groups[0]].Max.Y
@@ -173,8 +181,77 @@ func TestPanelsStayInsideASmallerWindow(t *testing.T) {
 	tester.drag(f32.Pt(60, test_panels_top+14), f32.Pt(500, 300), f32.Pt(900, 500))
 	panels := tester.gui.panels
 	panels.size = image.Pt(400, 300)
-	bounds := panels.floating_bounds(panels.panels[panel_devices])
+	bounds := panels.floating_bounds(panels.panels[panel_visits])
 	if !bounds.In(image.Rect(0, 0, 400, 300)) {
 		t.Errorf("the panel is at %v", bounds)
 	}
+}
+
+func TestBottomDock(t *testing.T) {
+	tester := new_editor_tester(t)
+	panels := tester.gui.panels
+	expect_dock(t, "bottom", panels.bottom, []panel_id{panel_timeline})
+	top := float32(600 - panels.dock_size(&panels.bottom))
+	if height := tester.gui.view.camera.height; height != float64(top)-toolbar_height_dp {
+		t.Errorf("the map is %v high, and the bottom dock begins at %v", height, top)
+	}
+
+	// Details goes to the right of the timeline, in the same dock.
+	tester.drag(f32.Pt(800, test_panels_top+14), f32.Pt(500, 300), f32.Pt(900, top+50))
+	expect_dock(t, "bottom", panels.bottom, []panel_id{panel_timeline}, []panel_id{panel_details})
+	first := panels.group_bounds[panels.bottom.Groups[0]]
+	second := panels.group_bounds[panels.bottom.Groups[1]]
+	if first.Max.X != second.Min.X || first.Min.Y != second.Min.Y || second.Max.X != 1000 {
+		t.Errorf("the groups are at %v and %v", first, second)
+	}
+
+	// Move the border between them, and then make the dock taller.
+	border := float32(first.Max.X)
+	tester.drag(f32.Pt(border, top+50), f32.Pt(border+100, top+50))
+	if moved := panels.group_bounds[panels.bottom.Groups[0]].Max.X; moved < first.Max.X+98 || moved > first.Max.X+102 {
+		t.Errorf("the border moved from %d to %d, want 100 further", first.Max.X, moved)
+	}
+	tester.drag(f32.Pt(300, top), f32.Pt(300, top-60))
+	if grown := panels.dock_size(&panels.bottom) - int(600-top); grown < 58 || grown > 62 {
+		t.Errorf("the dock grew by %d, want 60", grown)
+	}
+
+	// And dropped on its title, as a tab.
+	top = float32(600 - panels.dock_size(&panels.bottom))
+	x := float32(panels.group_bounds[panels.bottom.Groups[1]].Min.X)
+	tester.drag(f32.Pt(x+20, top+14), f32.Pt(500, 300), f32.Pt(30, top+10))
+	expect_dock(t, "bottom", panels.bottom, []panel_id{panel_timeline, panel_details})
+}
+
+func TestTheTimelineFloatsAndComesBack(t *testing.T) {
+	tester := new_editor_tester(t)
+	tester.gui.open(two_device_database(t))
+	tester.wait(t)
+	panels := tester.gui.panels
+	top := float32(600 - panels.dock_size(&panels.bottom))
+	tester.drag(f32.Pt(20, top+14), f32.Pt(400, 200))
+	expect_dock(t, "bottom", panels.bottom)
+	if !reflect.DeepEqual(panels.floating, []panel_id{panel_timeline}) {
+		t.Fatalf("%v is floating", panels.floating)
+	}
+	if height := tester.gui.view.camera.height; height != 600-toolbar_height_dp {
+		t.Errorf("the map is %v high, want all of it", height)
+	}
+
+	// It still works while it floats.
+	line := &tester.gui.timeline
+	bounds := panels.floating_bounds(panels.panels[panel_timeline])
+	graph := func(moment int64) f32.Point {
+		return f32.Pt(
+			float32(bounds.Min.X+line.graph_left)+float32(line.graph_x(moment)),
+			float32(toolbar_height_dp+bounds.Max.Y-timeline_axis_dp-30),
+		)
+	}
+	tester.drag(graph(at_hour(9, 0)), graph(at_hour(9, 8)))
+	tester.wait(t)
+	expect_times(t, tester, time_range{at_hour(9, 8), at_hour(10, 0)})
+
+	title := f32.Pt(float32(bounds.Min.X+20), float32(toolbar_height_dp+bounds.Min.Y+14))
+	tester.drag(title, f32.Pt(500, 300), f32.Pt(500, 595))
+	expect_dock(t, "bottom", panels.bottom, []panel_id{panel_timeline})
 }

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"image"
 	"path/filepath"
 	"reflect"
@@ -259,6 +260,59 @@ func two_device_database(t *testing.T) string {
 	})
 }
 
+// click_device_button clicks the eye or the lock beside a device's timeline.
+func (tester *editor_tester) click_device_button(index int, is_eye bool) {
+	panels := tester.gui.panels
+	line := &tester.gui.timeline
+	x := timeline_name_dp - scroll_bar_dp - device_button_dp/2
+	if is_eye {
+		x -= device_button_dp
+	}
+	top := 600 - panels.dock_size(&panels.bottom) + panel_title_dp
+	y := top + line.row_height*index + line.row_height/2 - line.rows.Position.First*line.row_height - line.rows.Position.Offset
+	tester.click(float32(x), float32(y))
+}
+
+func TestLockingADevice(t *testing.T) {
+	tester := new_editor_tester(t)
+	tester.gui.open(two_device_database(t))
+	tester.wait(t)
+	tester.click_device_button(1, false)
+	if tester.gui.devices[0].is_locked || !tester.gui.devices[1].is_locked {
+		t.Fatal("the lock did not lock the second device")
+	}
+	if len(tester.gui.shown) != 2 {
+		t.Error("locking a device hid it")
+	}
+	tester.click_device_button(1, false)
+	if tester.gui.devices[1].is_locked {
+		t.Error("the lock did not unlock the device")
+	}
+}
+
+func TestManyDevicesCanBeScrolled(t *testing.T) {
+	var points []test_point
+	for index := range 20 {
+		points = append(points, test_point{fmt.Sprintf("device %02d", index), time.Date(2026, 12, 9, index, 0, 0, 0, time.UTC), 5, 0})
+	}
+	tester := new_editor_tester(t)
+	tester.gui.open(database_with_points(t, points))
+	tester.wait(t)
+	line := &tester.gui.timeline
+	if line.row_height != timeline_row_dp {
+		t.Errorf("the rows are %d high, want %d", line.row_height, timeline_row_dp)
+	}
+
+	// Every device can be reached, even though only a few fit.
+	line.rows.ScrollTo(19)
+	tester.frame()
+	tester.frame()
+	tester.click_device_button(19, true)
+	if tester.gui.devices[19].is_visible || len(tester.gui.shown) != 19 {
+		t.Error("the last device could not be hidden")
+	}
+}
+
 func TestHidingADevice(t *testing.T) {
 	tester := new_editor_tester(t)
 	tester.gui.open(two_device_database(t))
@@ -272,10 +326,7 @@ func TestHidingADevice(t *testing.T) {
 		}
 	}
 
-	// The eye of the first device, in the docked panel on the left.
-	const eye_x = 250 - ui_padding_dp - 26 - 13 - 10
-	const first_row_y = toolbar_height_dp + panel_title_dp + device_row_dp/2
-	tester.click(eye_x, first_row_y)
+	tester.click_device_button(0, true)
 	if len(tester.gui.shown) != 1 || tester.gui.shown[0].device_id != "tablet" {
 		t.Fatalf("after hiding the phone, %+v is showing", tester.gui.shown)
 	}
@@ -345,6 +396,7 @@ func TestHiddenDevicesAreLeftOutOfTheDays(t *testing.T) {
 		}
 		return totals
 	}
+	height := gui.view.camera.height
 	if got := listed(); !reflect.DeepEqual(got, map[int]int{1: 1, 4: 1, 9: 2}) {
 		t.Errorf("the days are %v", got)
 	}
@@ -354,6 +406,17 @@ func TestHiddenDevicesAreLeftOutOfTheDays(t *testing.T) {
 	if got := listed(); !reflect.DeepEqual(got, map[int]int{1: 1, 9: 1}) {
 		t.Errorf("without the tablet, the days are %v", got)
 	}
+	// Its row stays in the timeline, but is empty.
+	tester.frame()
+	if rows := gui.timeline.rows.row_count; rows != 2 || gui.view.camera.height != height {
+		t.Errorf("the timeline has %d rows, and the map went from %v to %v high", rows, height, gui.view.camera.height)
+	}
+	snapshot := gui.density.snapshot()
+	phone := gui.timeline_counts(snapshot, gui.devices[0])
+	if tablet := gui.timeline_counts(snapshot, gui.devices[1]); len(phone) != 2 || len(tablet) != 0 {
+		t.Errorf("the timeline shows %v for the phone and %v for the tablet", phone, tablet)
+	}
+
 	// The 4th is skipped in both directions.
 	gui.show_previous_day()
 	tester.wait(t)

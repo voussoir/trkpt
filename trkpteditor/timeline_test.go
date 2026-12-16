@@ -13,7 +13,7 @@ import (
 // timeline_position is where a time is in the test window.
 func (tester *editor_tester) timeline_position(moment int64) f32.Point {
 	return f32.Pt(
-		float32(timeline_name_dp+tester.gui.timeline.graph_x(moment)),
+		float32(float64(tester.gui.timeline.graph_left)+tester.gui.timeline.graph_x(moment)),
 		600-timeline_axis_dp-10,
 	)
 }
@@ -144,7 +144,9 @@ func TestTypingTimes(t *testing.T) {
 
 func TestEnterSubmitsATypedTime(t *testing.T) {
 	tester := opened_tester(t)
-	tester.click(40, 600-timeline_axis_dp-2*timeline_row_dp-timeline_bar_dp/2)
+	top := 600 - tester.gui.panels.dock_size(&tester.gui.panels.bottom)
+	// The first field comes after the title.
+	tester.click(120, float32(top+panel_title_dp/2))
 	tester.gui.timeline.start_field.editor.SetText("2026-12-09 08:00")
 	tester.router.Queue(key.Event{Name: key.NameReturn, State: key.Press})
 	tester.frame()

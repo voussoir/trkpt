@@ -218,7 +218,7 @@ func TestSelectingAPoint(t *testing.T) {
 	tester := here_tester(t)
 	gui := tester.gui
 	x, y := gui.view.camera.screen_from_lat_lon(40.0002, 10)
-	map_left := float32(gui.panels.dock_width(&gui.panels.left))
+	map_left := float32(gui.panels.dock_size(&gui.panels.left))
 	tester.click(map_left+float32(x), toolbar_height_dp+float32(y))
 	point := gui.view.selected_point
 	if point == nil || point.time != december(1, 9, 4).UnixMilli() {

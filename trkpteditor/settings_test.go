@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"testing"
 
 	"gioui.org/f32"
@@ -29,7 +30,7 @@ func TestSettingsAreRemembered(t *testing.T) {
 	if !theme.is_dark {
 		t.Error("dark mode was forgotten")
 	}
-	if !second.gui.timeline.is_closed || second.gui.panels.is_open(panel_days) {
+	if second.gui.panels.is_open(panel_timeline) || second.gui.panels.is_open(panel_days) {
 		t.Error("a closed panel came back")
 	}
 	if !reflect.DeepEqual(first.gui.current_settings(), second.gui.current_settings()) {
@@ -62,7 +63,7 @@ func TestBadSettingsAreIgnored(t *testing.T) {
 	})
 	tester.frame()
 	count := 0
-	for _, group := range append(tester.gui.panels.left.Groups, tester.gui.panels.right.Groups...) {
+	for _, group := range slices.Concat(tester.gui.panels.left.Groups, tester.gui.panels.right.Groups, tester.gui.panels.bottom.Groups) {
 		count += len(group.Panels)
 	}
 	// Every panel is somewhere, exactly once, except for the time zone.
@@ -80,5 +81,47 @@ func TestResetPanels(t *testing.T) {
 	tester.gui.handle_menu(menu_reset_panels)
 	if !reflect.DeepEqual(tester.gui.current_settings(), usual) {
 		t.Error("the panels are not back where they started")
+	}
+}
+
+// This is what version 0.1.0 wrote before the timeline became a panel.
+func TestSettingsFromBeforeTheTimelineWasAPanel(t *testing.T) {
+	for _, example := range []struct {
+		extra   string
+		is_open bool
+	}{{`"hide_timeline": false`, true}, {`"hide_timeline": true`, false}} {
+		path := filepath.Join(t.TempDir(), "settings.json")
+		old := `{
+			"dark_mode": false,
+			` + example.extra + `,
+			"panels": {
+				"devices": {"is_open": true, "x": 60, "y": 40, "width": 240, "height": 200},
+				"days": {"is_open": true, "x": 60, "y": 40, "width": 240, "height": 320}
+			},
+			"left_dock": {"width": 310, "groups": [
+				{"panels": ["devices"], "active": "devices", "weight": 0.3},
+				{"panels": ["days", "visits", "homepoints"], "active": "visits", "weight": 0.7}
+			]},
+			"right_dock": {"width": 250, "groups": []},
+			"floating": ["details"]
+		}`
+		if err := os.WriteFile(path, []byte(old), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		tester := new_editor_tester(t)
+		tester.gui.apply_settings(load_settings(path))
+		tester.frame()
+		panels := tester.gui.panels
+		expect_dock(t, "left", panels.left, []panel_id{panel_days, panel_visits, panel_homepoints})
+		expect_dock(t, "bottom", panels.bottom, []panel_id{panel_timeline})
+		if panels.left.Size != 310 || panels.left.Groups[0].Active != panel_visits {
+			t.Errorf("the left dock is %v wide and shows %s", panels.left.Size, panels.left.Groups[0].Active)
+		}
+		if !reflect.DeepEqual(panels.floating, []panel_id{panel_details}) {
+			t.Errorf("%v is floating", panels.floating)
+		}
+		if panels.is_open(panel_timeline) != example.is_open {
+			t.Errorf("%s: the timeline is open is %v", example.extra, panels.is_open(panel_timeline))
+		}
 	}
 }

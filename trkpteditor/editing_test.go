@@ -17,7 +17,7 @@ import (
 // on_map converts a place into a position in the window.
 func (tester *editor_tester) on_map(lat float64, lon float64) f32.Point {
 	x, y := tester.gui.view.camera.screen_from_lat_lon(lat, lon)
-	left := tester.gui.panels.dock_width(&tester.gui.panels.left)
+	left := tester.gui.panels.dock_size(&tester.gui.panels.left)
 	return f32.Pt(float32(x)+float32(left), float32(y)+toolbar_height_dp)
 }
 

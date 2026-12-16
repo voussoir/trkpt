@@ -2,12 +2,13 @@ package main
 
 import (
 	"image"
+	"image/color"
 
 	"gioui.org/layout"
-	"gioui.org/unit"
+	"gioui.org/widget"
 )
 
-const device_row_dp = 30
+const device_button_dp = 24
 
 // visible_devices returns positions in gui.devices.
 func (gui *editor) visible_devices() []int {
@@ -42,7 +43,7 @@ func (gui *editor) device_visibility() string {
 	return string(visibility)
 }
 
-func (gui *editor) layout_devices_panel(gtx layout.Context) layout.Dimensions {
+func (gui *editor) handle_devices(gtx layout.Context) {
 	for _, device := range gui.devices {
 		for device.visible_button.Clicked(gtx) {
 			device.is_visible = !device.is_visible
@@ -52,18 +53,13 @@ func (gui *editor) layout_devices_panel(gtx layout.Context) layout.Dimensions {
 			device.is_locked = !device.is_locked
 		}
 	}
-	counts := make([]int, len(gui.devices))
-	for _, track := range gui.shown {
-		counts[track.device_index] = len(track.points)
-	}
-	return gui.device_list.layout(gtx, len(gui.devices), func(gtx layout.Context, index int) layout.Dimensions {
-		return gui.layout_device_row(gtx, gui.devices[index], index, counts[index])
-	})
 }
 
-func (gui *editor) layout_device_row(gtx layout.Context, device *device_layer, index int, count int) layout.Dimensions {
+// layout_device_row has the name of a device and its buttons. The graph beside it
+// is drawn separately.
+func (gui *editor) layout_device_row(gtx layout.Context, device *device_layer, index int, height int) layout.Dimensions {
 	text_color := theme.text
-	if device.is_locked {
+	if device.is_locked || !device.is_visible {
 		text_color = theme.text_faded
 	}
 	visible_icon, visible_color := "visible", theme.text
@@ -74,15 +70,17 @@ func (gui *editor) layout_device_row(gtx layout.Context, device *device_layer, i
 	if device.is_locked {
 		locked_icon, locked_color = "lock", theme.text
 	}
+	button := func(clickable *widget.Clickable, icon string, value color.NRGBA) layout.FlexChild {
+		return layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			side := gtx.Dp(device_button_dp)
+			gtx.Constraints = layout.Exact(image.Pt(side, side))
+			return gui.kit.button(gtx, clickable, button_look{icon: icon, color: value})
+		})
+	}
 
-	return gui.kit.row(gtx, nil, device_row_dp, false, func(gtx layout.Context) layout.Dimensions {
-		square := func(contents layout.Widget) layout.Widget {
-			return func(gtx layout.Context) layout.Dimensions {
-				side := gtx.Dp(unit.Dp(device_row_dp - 4))
-				gtx.Constraints = layout.Exact(image.Pt(side, side))
-				return contents(gtx)
-			}
-		}
+	size := image.Pt(gtx.Constraints.Max.X, height)
+	gtx.Constraints = layout.Constraints{Min: image.Pt(0, height), Max: size}
+	layout.Inset{Left: ui_padding_dp}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Alignment: layout.Middle}.Layout(
 			gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -90,14 +88,9 @@ func (gui *editor) layout_device_row(gtx layout.Context, device *device_layer, i
 			}),
 			layout.Rigid(layout.Spacer{Width: ui_padding_dp}.Layout),
 			layout.Flexed(1, gui.kit.label_widget(device.device_id, text_color)),
-			layout.Rigid(gui.kit.small_label_widget(format_count(count), theme.text_faded)),
-			layout.Rigid(layout.Spacer{Width: ui_gap_dp}.Layout),
-			layout.Rigid(square(func(gtx layout.Context) layout.Dimensions {
-				return gui.kit.button(gtx, &device.visible_button, button_look{icon: visible_icon, color: visible_color})
-			})),
-			layout.Rigid(square(func(gtx layout.Context) layout.Dimensions {
-				return gui.kit.button(gtx, &device.locked_button, button_look{icon: locked_icon, color: locked_color})
-			})),
+			button(&device.visible_button, visible_icon, visible_color),
+			button(&device.locked_button, locked_icon, locked_color),
 		)
 	})
+	return layout.Dimensions{Size: size}
 }

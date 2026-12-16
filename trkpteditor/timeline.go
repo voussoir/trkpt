@@ -15,17 +15,22 @@ import (
 	"gioui.org/op"
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
+	"gioui.org/unit"
 	"gioui.org/widget"
 )
 
 const (
-	timeline_bar_dp   = 34
-	timeline_axis_dp  = 18
-	timeline_row_dp   = 24
-	timeline_name_dp  = 96
-	timeline_max_rows = 6
-	timeline_field_dp = 150
-	timeline_label_dp = 78
+	timeline_axis_dp = 18
+	// Rows are at least this high, and share any more space that there is.
+	timeline_row_dp = 26
+	// The part with the names and buttons of the devices.
+	timeline_name_dp          = 200
+	timeline_narrow_name_dp   = 120
+	timeline_narrow_dp        = 480
+	timeline_field_dp         = 150
+	timeline_label_dp         = 78
+	timeline_header_dp        = 560
+	timeline_narrow_header_dp = 420
 	// How close the mouse must be to an end of the range to drag it.
 	timeline_grab_dp = 7
 
@@ -54,8 +59,6 @@ const (
 // A timeline shows when there are points, and which range of times is showing on
 // the map.
 type timeline struct {
-	is_closed bool
-
 	// The times at the left and right edges.
 	window time_range
 
@@ -68,6 +71,10 @@ type timeline struct {
 	has_pressed  bool
 	graph_width  int
 	graph_height int
+	// Where the graph is in the panel.
+	graph_left int
+	row_height int
+	rows       scroll_list
 
 	start_field time_field
 	end_field   time_field
@@ -82,6 +89,7 @@ type timeline_bars_key struct {
 	window   time_range
 	version  int
 	size     image.Point
+	row      int
 	devices  string
 	is_dark  bool
 	is_valid bool
@@ -126,13 +134,12 @@ func (line *timeline) scroll(milliseconds int64) {
 	line.window.end += milliseconds
 }
 
-// timeline_height is in pixels.
-func (gui *editor) timeline_height(gtx layout.Context) int {
-	if gui.current == nil || gui.timeline.is_closed || gui.panels.is_hidden {
-		return 0
+// timeline_counts returns nothing for a hidden device, which leaves its row empty.
+func (gui *editor) timeline_counts(snapshot density_snapshot, device *device_layer) []density_count {
+	if !device.is_visible {
+		return nil
 	}
-	rows := max(1, min(timeline_max_rows, len(gui.devices)))
-	return gtx.Dp(timeline_bar_dp) + gtx.Dp(timeline_axis_dp) + rows*gtx.Dp(timeline_row_dp)
+	return snapshot.counts_of(device.device_id)
 }
 
 func (gui *editor) handle_timeline(gtx layout.Context) {
@@ -247,37 +254,66 @@ func (gui *editor) drag_timeline(x float32) {
 	}
 }
 
-func (gui *editor) layout_timeline(gtx layout.Context) layout.Dimensions {
-	gui.handle_time_fields(gtx)
+func (gui *editor) layout_timeline_panel(gtx layout.Context) layout.Dimensions {
 	gui.handle_timeline(gtx)
-
 	size := gtx.Constraints.Max
-	line := one_dp(gtx)
-	fill(gtx, image.Rectangle{Max: size}, theme.background)
-	fill(gtx, image.Rect(0, 0, size.X, line), theme.border)
+	if gui.current == nil || len(gui.devices) == 0 {
+		return layout.Dimensions{Size: size}
+	}
 
-	bar_height := gtx.Dp(timeline_bar_dp)
-	place(gtx, image.Rect(0, line, size.X, bar_height), gui.layout_timeline_bar)
-	place(gtx, image.Rect(0, bar_height, size.X, size.Y), gui.layout_timeline_graph)
+	line := &gui.timeline
+	names := timeline_name_dp
+	if size.X < gtx.Dp(timeline_narrow_dp) {
+		names = timeline_narrow_name_dp
+	}
+	line.graph_left = min(gtx.Dp(unit.Dp(names)), size.X/2)
+	rows_height := size.Y - gtx.Dp(timeline_axis_dp)
+	line.row_height = max(gtx.Dp(timeline_row_dp), rows_height/len(gui.devices))
+
+	gui.handle_devices(gtx)
+	place(gtx, image.Rect(0, 0, line.graph_left, rows_height), func(gtx layout.Context) layout.Dimensions {
+		return line.rows.layout(gtx, len(gui.devices), func(gtx layout.Context, index int) layout.Dimensions {
+			return gui.layout_device_row(gtx, gui.devices[index], index, line.row_height)
+		})
+	})
+	place(gtx, image.Rect(line.graph_left, 0, size.X, size.Y), func(gtx layout.Context) layout.Dimensions {
+		gui.draw_timeline(gtx, rows_height)
+		return layout.Dimensions{Size: gtx.Constraints.Max}
+	})
 	return layout.Dimensions{Size: size}
 }
 
-func (gui *editor) layout_timeline_bar(gtx layout.Context) layout.Dimensions {
+// layout_timeline_header has the range of times, and the time zone.
+func (gui *editor) layout_timeline_header(gtx layout.Context) layout.Dimensions {
+	gui.handle_time_fields(gtx)
 	size := gtx.Constraints.Max
-	field := func(value *time_field) layout.Widget {
-		return func(gtx layout.Context) layout.Dimensions {
-			gtx.Constraints = layout.Exact(image.Pt(gtx.Dp(timeline_field_dp), size.Y-2*gtx.Dp(4)))
+	if gui.current == nil {
+		return layout.Dimensions{Size: size}
+	}
+	is_narrow := size.X < gtx.Dp(timeline_narrow_header_dp)
+	field := func(value *time_field) layout.FlexChild {
+		contents := func(gtx layout.Context) layout.Dimensions {
+			width := gtx.Dp(timeline_field_dp)
+			if is_narrow {
+				width = gtx.Constraints.Max.X
+			}
+			gtx.Constraints = layout.Exact(image.Pt(width, size.Y-2*gtx.Dp(2)))
 			return gui.kit.text_field(gtx, &value.editor, time_field_format, value.has_problem)
 		}
+		if is_narrow {
+			return layout.Flexed(1, contents)
+		}
+		return layout.Rigid(contents)
 	}
-	layout.Inset{Left: ui_padding_dp, Right: ui_padding_dp}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		return layout.Flex{Alignment: layout.Middle}.Layout(
-			gtx,
-			layout.Rigid(field(&gui.timeline.start_field)),
-			layout.Rigid(layout.Spacer{Width: ui_gap_dp}.Layout),
-			layout.Rigid(gui.kit.label_widget("to", theme.text)),
-			layout.Rigid(layout.Spacer{Width: ui_gap_dp}.Layout),
-			layout.Rigid(field(&gui.timeline.end_field)),
+	children := []layout.FlexChild{
+		field(&gui.timeline.start_field),
+		layout.Rigid(layout.Spacer{Width: ui_gap_dp}.Layout),
+		layout.Rigid(gui.kit.label_widget("to", theme.text)),
+		layout.Rigid(layout.Spacer{Width: ui_gap_dp}.Layout),
+		field(&gui.timeline.end_field),
+	}
+	if !is_narrow {
+		children = append(children,
 			layout.Rigid(layout.Spacer{Width: ui_gap_dp}.Layout),
 			layout.Flexed(1, gui.kit.label_widget(gui.time_field_problem(), theme.problem)),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -285,6 +321,9 @@ func (gui *editor) layout_timeline_bar(gtx layout.Context) layout.Dimensions {
 				return gui.kit.button(gtx, &gui.zone_button, button_look{label: describe_zone(gui.location, gui.times.start)})
 			}),
 		)
+	}
+	layout.Inset{Left: ui_gap_dp, Right: ui_gap_dp}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return layout.Flex{Alignment: layout.Middle}.Layout(gtx, children...)
 	})
 	return layout.Dimensions{Size: size}
 }
@@ -385,38 +424,11 @@ func parse_time(text string, location *time.Location) (int64, bool) {
 	return 0, false
 }
 
-func (gui *editor) layout_timeline_graph(gtx layout.Context) layout.Dimensions {
-	size := gtx.Constraints.Max
-	name_width := gtx.Dp(timeline_name_dp)
-	axis_height := gtx.Dp(timeline_axis_dp)
-	rows := max(1, min(timeline_max_rows, len(gui.devices)))
-	rows_height := size.Y - axis_height
-
-	for index, device := range gui.devices[:min(rows, len(gui.devices))] {
-		row := image.Rect(0, rows_height*index/rows, name_width, rows_height*(index+1)/rows)
-		place(gtx, row, func(gtx layout.Context) layout.Dimensions {
-			value := theme.text
-			if !device.is_visible {
-				value = theme.text_faded
-			}
-			return layout.W.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				return layout.Inset{Left: ui_padding_dp, Right: ui_gap_dp}.Layout(gtx, gui.kit.small_label_widget(device.device_id, value))
-			})
-		})
-	}
-
-	place(gtx, image.Rect(name_width, 0, size.X, size.Y), func(gtx layout.Context) layout.Dimensions {
-		gui.draw_timeline(gtx, rows, axis_height)
-		return layout.Dimensions{Size: gtx.Constraints.Max}
-	})
-	return layout.Dimensions{Size: size}
-}
-
-func (gui *editor) draw_timeline(gtx layout.Context, rows int, axis_height int) {
+func (gui *editor) draw_timeline(gtx layout.Context, rows_height int) {
 	line := &gui.timeline
 	size := gtx.Constraints.Max
 	line.graph_width = size.X
-	line.graph_height = size.Y - axis_height
+	line.graph_height = rows_height
 	if line.window.end <= line.window.start {
 		line.show(gui.times)
 	}
@@ -430,8 +442,14 @@ func (gui *editor) draw_timeline(gtx layout.Context, rows int, axis_height int) 
 	end := int(math.Round(math.Max(-1e6, math.Min(1e6, line.graph_x(gui.times.end)))))
 	fill(gtx, image.Rect(start, 0, max(end, start+1), line.graph_height), theme.timeline_shade)
 
-	gui.prepare_bars(gtx, rows)
+	gui.prepare_bars(gtx)
+	// The bars scroll along with the names.
+	scrolled := line.rows.Position.First*line.row_height + line.rows.Position.Offset
+	visible := clip.Rect{Max: image.Pt(size.X, rows_height)}.Push(gtx.Ops)
+	offset := op.Offset(image.Pt(0, -scrolled)).Push(gtx.Ops)
 	line.bars.Add(gtx.Ops)
+	offset.Pop()
+	visible.Pop()
 
 	width := max(2, gtx.Dp(2))
 	grab := gtx.Dp(timeline_grab_dp)
@@ -448,22 +466,15 @@ func (gui *editor) draw_timeline(gtx layout.Context, rows int, axis_height int) 
 }
 
 // prepare_bars draws how many points each device has at each time.
-func (gui *editor) prepare_bars(gtx layout.Context, rows int) {
+func (gui *editor) prepare_bars(gtx layout.Context) {
 	line := &gui.timeline
 	snapshot := gui.density.snapshot()
-	var visible strings.Builder
-	for _, device := range gui.devices {
-		if device.is_visible {
-			visible.WriteByte('1')
-		} else {
-			visible.WriteByte('0')
-		}
-	}
 	key := timeline_bars_key{
 		window:   line.window,
 		version:  snapshot.version,
 		size:     gtx.Constraints.Max,
-		devices:  visible.String(),
+		row:      line.row_height,
+		devices:  gui.device_visibility(),
 		is_dark:  theme.is_dark,
 		is_valid: true,
 	}
@@ -473,16 +484,12 @@ func (gui *editor) prepare_bars(gtx layout.Context, rows int) {
 	line.bars_key = key
 	line.operations.Reset()
 	recorder := op.Record(&line.operations)
-	for index := range min(rows, len(snapshot.counts), len(gui.devices)) {
-		value := device_color(index)
-		if !gui.devices[index].is_visible {
-			value.A = 0x40
-		}
-		bottom := line.graph_height * (index + 1) / rows
-		height := line.graph_height/rows - gtx.Dp(3)
-		heights := line.bar_heights(snapshot.counts[index], height)
+	for row, device := range gui.devices {
+		bottom := line.row_height * (row + 1)
+		height := line.row_height - gtx.Dp(3)
+		heights := line.bar_heights(gui.timeline_counts(snapshot, device), height)
 		draw_bars(&line.operations, heights, bottom, func(shape clip.Op) {
-			paint.FillShape(&line.operations, value, shape)
+			paint.FillShape(&line.operations, device_color(row), shape)
 		})
 	}
 	line.bars = recorder.Stop()

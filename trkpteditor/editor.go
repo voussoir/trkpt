@@ -29,7 +29,6 @@ type device_layer struct {
 	is_visible bool
 	is_locked  bool
 
-	row_button     widget.Clickable
 	visible_button widget.Clickable
 	locked_button  widget.Clickable
 }
@@ -94,12 +93,11 @@ type editor struct {
 	previous_button widget.Clickable
 	next_button     widget.Clickable
 
-	device_list scroll_list
-	days        days_panel
-	visits      visits_panel
-	homepoints  homepoints_panel
-	details     details_panel
-	timeline    timeline
+	days       days_panel
+	visits     visits_panel
+	homepoints homepoints_panel
+	details    details_panel
+	timeline   timeline
 
 	here_button widget.Clickable
 	go_to_field widget.Editor
@@ -149,11 +147,14 @@ func new_editor(view *map_view, source *loader, density *density_index, shaper *
 }
 
 func (gui *editor) add_panels() {
-	gui.panels.add(panel_devices, "Devices", 240, 200, gui.layout_devices_panel)
 	gui.panels.add(panel_days, "Days", 240, 320, gui.layout_days_panel)
 	gui.panels.add(panel_visits, "Visits", 260, 360, gui.layout_visits_panel)
 	gui.panels.add(panel_homepoints, "Homepoints", 260, 260, gui.layout_homepoints_panel)
 	gui.panels.add(panel_details, "Details", 260, 320, gui.layout_details_panel)
+	gui.panels.add(panel_timeline, "Timeline", 760, 200, gui.layout_timeline_panel)
+	timeline := gui.panels.panels[panel_timeline]
+	timeline.header = gui.layout_timeline_header
+	timeline.header_width = timeline_header_dp
 	gui.panels.add(panel_time_zone, "Time zone", 320, 360, gui.layout_zones_panel)
 	gui.reset_panels()
 }
@@ -161,18 +162,28 @@ func (gui *editor) add_panels() {
 // reset_panels puts the panels in their original places.
 func (gui *editor) reset_panels() {
 	gui.panels.floating = nil
-	gui.panels.left = dock{Width: 250, Groups: []*dock_group{
-		{Panels: []panel_id{panel_devices}, Active: panel_devices, Weight: 0.3},
-		{Panels: []panel_id{panel_days, panel_visits, panel_homepoints}, Active: panel_days, Weight: 0.7},
+	gui.panels.left = dock{Size: 250, Groups: []*dock_group{
+		{Panels: []panel_id{panel_days, panel_visits, panel_homepoints}, Active: panel_days, Weight: 1},
 	}}
-	gui.panels.right = dock{Width: 250, Groups: []*dock_group{
+	gui.panels.right = dock{Size: 250, Groups: []*dock_group{
 		{Panels: []panel_id{panel_details}, Active: panel_details, Weight: 1},
 	}}
+	gui.panels.bottom = dock{Size: 110, Groups: []*dock_group{
+		{Panels: []panel_id{panel_timeline}, Active: panel_timeline, Weight: 1},
+	}}
 	// This only opens from the button on the timeline.
-	zone_state := &gui.panels.panels[panel_time_zone].state
-	zone_state.IsOpen = false
-	// The bottom right corner, since floating panels are kept inside.
-	zone_state.X, zone_state.Y = 1<<16, 1<<16
+	gui.panels.panels[panel_time_zone].state.IsOpen = false
+}
+
+// show_time_zones opens the list at the right, above the timeline if that is at
+// the bottom.
+func (gui *editor) show_time_zones() {
+	panels := gui.panels
+	state := &panels.panels[panel_time_zone].state
+	bottom := float32(panels.size.Y-panels.dock_size(&panels.bottom)) / panels.density
+	state.X = float32(panels.size.X)/panels.density - state.Width
+	state.Y = bottom - state.Height
+	panels.show(panel_time_zone)
 }
 
 // open replaces the open database. Call confirm_unsaved first.
@@ -445,9 +456,7 @@ func (gui *editor) layout(gtx layout.Context) layout.Dimensions {
 	fill(gtx, image.Rectangle{Max: size}, theme.background)
 	toolbar_height := gtx.Dp(toolbar_height_dp)
 	place(gtx, image.Rect(0, 0, size.X, toolbar_height), gui.layout_toolbar)
-	timeline_top := size.Y - gui.timeline_height(gtx)
-	place(gtx, image.Rect(0, timeline_top, size.X, size.Y), gui.layout_timeline)
-	place(gtx, image.Rect(0, toolbar_height, size.X, timeline_top), func(gtx layout.Context) layout.Dimensions {
+	place(gtx, image.Rect(0, toolbar_height, size.X, size.Y), func(gtx layout.Context) layout.Dimensions {
 		return gui.panels.layout(gtx, gui.view.layout)
 	})
 	return layout.Dimensions{Size: size}
@@ -470,7 +479,6 @@ func (gui *editor) update_menu() {
 		gui.set_menu_checked(action, gui.panels.is_open(id))
 	}
 	gui.set_menu_checked(menu_dark_mode, theme.is_dark)
-	gui.set_menu_checked(menu_timeline, !gui.timeline.is_closed)
 	gui.set_menu_checked(menu_hide_panels, gui.panels.is_hidden)
 }
 
@@ -519,14 +527,6 @@ func (gui *editor) handle_menu(action menu_action) {
 		gui.show_next_day()
 	case menu_when_was_i_here:
 		gui.when_was_i_here()
-	case menu_timeline:
-		if gui.panels.is_hidden {
-			gui.panels.is_hidden = false
-			gui.timeline.is_closed = false
-		} else {
-			gui.timeline.is_closed = !gui.timeline.is_closed
-		}
-		gui.settings_changed()
 	case menu_dark_mode:
 		gui.set_dark_mode(!theme.is_dark)
 		gui.settings_changed()
@@ -535,7 +535,6 @@ func (gui *editor) handle_menu(action menu_action) {
 			current.state.IsOpen = true
 		}
 		gui.panels.is_hidden = false
-		gui.timeline.is_closed = false
 		gui.reset_panels()
 		gui.settings_changed()
 	case menu_hide_panels:
@@ -599,7 +598,7 @@ func (gui *editor) handle_toolbar(gtx layout.Context) {
 		if gui.panels.is_visible(panel_time_zone) {
 			gui.panels.hide(panel_time_zone)
 		} else {
-			gui.panels.show(panel_time_zone)
+			gui.show_time_zones()
 		}
 	}
 }

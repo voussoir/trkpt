@@ -24,16 +24,18 @@ const (
 	dock_edge_dp      = 36
 	dock_splitter_dp  = 5
 	dock_max_fraction = 0.45
+	// This has room for the title, one row and the dates of the timeline.
+	bottom_dock_min_dp = 72
 )
 
 type panel_id string
 
 const (
-	panel_devices    panel_id = "devices"
 	panel_days       panel_id = "days"
 	panel_visits     panel_id = "visits"
 	panel_homepoints panel_id = "homepoints"
 	panel_details    panel_id = "details"
+	panel_timeline   panel_id = "timeline"
 	panel_time_zone  panel_id = "time zone"
 )
 
@@ -51,7 +53,11 @@ type panel struct {
 	id       panel_id
 	title    string
 	contents layout.Widget
-	state    panel_state
+	// The header is optional. It goes in the title bar, if it fits there, or else
+	// above the contents. Its width is in dp.
+	header       layout.Widget
+	header_width float32
+	state        panel_state
 
 	title_drag   drag_area
 	grip_drag    drag_area
@@ -71,9 +77,12 @@ type dock_group struct {
 	blocker  int
 }
 
+// A dock is one side of the window. At the left and right, the groups are above
+// each other. At the bottom, they are next to each other.
 type dock struct {
 	Groups []*dock_group
-	Width  float32
+	// The width, or the height at the bottom.
+	Size float32
 
 	splitter drag_area
 }
@@ -93,6 +102,7 @@ type panel_area struct {
 	order  []panel_id
 	left   dock
 	right  dock
+	bottom dock
 	// The last is drawn on top.
 	floating  []panel_id
 	is_hidden bool
@@ -176,8 +186,12 @@ func without_panel(panels []panel_id, id panel_id) []panel_id {
 	return remaining
 }
 
+func (area *panel_area) docks() []*dock {
+	return []*dock{&area.left, &area.right, &area.bottom}
+}
+
 func (area *panel_area) find_group(id panel_id) (*dock, *dock_group) {
-	for _, side := range []*dock{&area.left, &area.right} {
+	for _, side := range area.docks() {
 		for _, group := range side.Groups {
 			for _, candidate := range group.Panels {
 				if candidate == id {
@@ -250,12 +264,28 @@ func (area *panel_area) dp(value float32) int {
 	return int(math.Round(float64(value * area.density)))
 }
 
-func (area *panel_area) dock_width(side *dock) int {
+// dock_size is the width of a dock, or the height at the bottom, in pixels.
+func (area *panel_area) dock_size(side *dock) int {
 	if area.is_hidden || len(area.visible_groups(side)) == 0 {
 		return 0
 	}
-	width := max(area.dp(side.Width), area.dp(panel_min_width_dp))
-	return min(width, int(float64(area.size.X)*dock_max_fraction))
+	smallest, window := area.dp(panel_min_width_dp), area.size.X
+	if side == &area.bottom {
+		smallest, window = area.dp(bottom_dock_min_dp), area.size.Y
+	}
+	return min(max(area.dp(side.Size), smallest), int(float64(window)*dock_max_fraction))
+}
+
+// dock_bounds is where a dock is, or where it would be if it had this size.
+func (area *panel_area) dock_bounds(side *dock, size int) image.Rectangle {
+	bottom := area.size.Y - area.dock_size(&area.bottom)
+	switch side {
+	case &area.left:
+		return image.Rect(0, 0, size, bottom)
+	case &area.right:
+		return image.Rect(area.size.X-size, 0, area.size.X, bottom)
+	}
+	return image.Rect(0, area.size.Y-size, area.size.X, area.size.Y)
 }
 
 func (area *panel_area) layout(gtx layout.Context, center layout.Widget) layout.Dimensions {
@@ -264,11 +294,13 @@ func (area *panel_area) layout(gtx layout.Context, center layout.Widget) layout.
 	area.handle_events(gtx)
 	clear(area.group_bounds)
 
-	left_width := area.dock_width(&area.left)
-	right_width := area.dock_width(&area.right)
-	place(gtx, image.Rect(left_width, 0, area.size.X-right_width, area.size.Y), center)
-	area.layout_dock(gtx, &area.left, image.Rect(0, 0, left_width, area.size.Y))
-	area.layout_dock(gtx, &area.right, image.Rect(area.size.X-right_width, 0, area.size.X, area.size.Y))
+	place(gtx, image.Rect(
+		area.dock_size(&area.left), 0,
+		area.size.X-area.dock_size(&area.right), area.size.Y-area.dock_size(&area.bottom),
+	), center)
+	for _, side := range area.docks() {
+		area.layout_dock(gtx, side, area.dock_bounds(side, area.dock_size(side)))
+	}
 
 	if !area.is_hidden {
 		if area.dropping != nil {
@@ -296,7 +328,7 @@ func (area *panel_area) handle_events(gtx layout.Context) {
 			area.handle_grip(current, moved)
 		}
 	}
-	for _, side := range []*dock{&area.left, &area.right} {
+	for _, side := range area.docks() {
 		for _, moved := range side.splitter.events(gtx) {
 			area.handle_dock_splitter(side, moved)
 		}
@@ -304,7 +336,7 @@ func (area *panel_area) handle_events(gtx layout.Context) {
 		for index, group := range groups {
 			for _, moved := range group.splitter.events(gtx) {
 				if index+1 < len(groups) {
-					area.handle_group_splitter(group, groups[index+1], moved)
+					area.handle_group_splitter(side, group, groups[index+1], moved)
 				}
 			}
 		}
@@ -384,59 +416,79 @@ func (area *panel_area) drop(id panel_id, target drop_target) {
 	}
 	group := &dock_group{Panels: []panel_id{id}, Active: id, Weight: 1}
 	if len(target.dock.Groups) == 0 {
-		target.dock.Width = area.panels[id].state.Width
+		target.dock.Size = area.panels[id].state.Width
+		if target.dock == &area.bottom {
+			target.dock.Size = area.panels[id].state.Height
+		}
 	}
 	groups := append([]*dock_group(nil), target.dock.Groups[:target.position]...)
 	groups = append(groups, group)
 	target.dock.Groups = append(groups, target.dock.Groups[target.position:]...)
 }
 
+// find_drop_side returns nil if a panel dropped here would float.
+func (area *panel_area) find_drop_side(x int, y int) *dock {
+	edge := area.dp(dock_edge_dp)
+	left_size := area.dock_size(&area.left)
+	right_size := area.dock_size(&area.right)
+	bottom_size := area.dock_size(&area.bottom)
+	switch {
+	case bottom_size > 0 && y >= area.size.Y-bottom_size:
+		return &area.bottom
+	case x < max(left_size, edge):
+		return &area.left
+	case x >= area.size.X-max(right_size, edge):
+		return &area.right
+	case y >= area.size.Y-edge:
+		return &area.bottom
+	}
+	return nil
+}
+
 func (area *panel_area) find_drop_target(position f32.Point) *drop_target {
 	x, y := int(position.X), int(position.Y)
-	edge := area.dp(dock_edge_dp)
-	left_width := area.dock_width(&area.left)
-	right_width := area.dock_width(&area.right)
-
-	var side *dock
-	var bounds image.Rectangle
-	switch {
-	case x < max(left_width, edge):
-		side = &area.left
-		width := left_width
-		if width == 0 {
-			width = area.dp(area.drag.panel.state.Width)
-		}
-		bounds = image.Rect(0, 0, width, area.size.Y)
-	case x >= area.size.X-max(right_width, edge):
-		side = &area.right
-		width := right_width
-		if width == 0 {
-			width = area.dp(area.drag.panel.state.Width)
-		}
-		bounds = image.Rect(area.size.X-width, 0, area.size.X, area.size.Y)
-	default:
+	side := area.find_drop_side(x, y)
+	if side == nil {
 		return nil
 	}
 
 	for index, group := range side.Groups {
-		group_bounds, ok := area.group_bounds[group]
-		if !ok || y < group_bounds.Min.Y || y >= group_bounds.Max.Y {
+		bounds, ok := area.group_bounds[group]
+		if !ok || !image.Pt(x, y).In(bounds) {
 			continue
 		}
-		middle := (group_bounds.Min.Y + group_bounds.Max.Y) / 2
-		title := group_bounds.Min.Y + area.dp(panel_title_dp)
+		if y < bounds.Min.Y+area.dp(panel_title_dp) {
+			return &drop_target{dock: side, join: true, position: index, preview: bounds}
+		}
+		middle := bounds.Min.Add(bounds.Size().Div(2))
+		is_before := y < middle.Y
+		if side == &area.bottom {
+			is_before = x < middle.X
+		}
 		switch {
-		case y < title:
-			return &drop_target{dock: side, join: true, position: index, preview: group_bounds}
-		case y < middle:
-			group_bounds.Max.Y = middle
-			return &drop_target{dock: side, position: index, preview: group_bounds}
+		case is_before && side == &area.bottom:
+			bounds.Max.X = middle.X
+		case is_before:
+			bounds.Max.Y = middle.Y
+		case side == &area.bottom:
+			bounds.Min.X = middle.X
 		default:
-			group_bounds.Min.Y = middle
-			return &drop_target{dock: side, position: index + 1, preview: group_bounds}
+			bounds.Min.Y = middle.Y
+		}
+		if !is_before {
+			index++
+		}
+		return &drop_target{dock: side, position: index, preview: bounds}
+	}
+
+	size := area.dock_size(side)
+	if size == 0 {
+		size = area.dp(area.drag.panel.state.Width)
+		if side == &area.bottom {
+			size = area.dp(area.drag.panel.state.Height)
 		}
 	}
-	return &drop_target{dock: side, position: len(side.Groups), preview: bounds}
+	return &drop_target{dock: side, position: len(side.Groups), preview: area.dock_bounds(side, size)}
 }
 
 func (area *panel_area) handle_grip(current *panel, moved drag_event) {
@@ -457,60 +509,75 @@ func (area *panel_area) handle_grip(current *panel, moved drag_event) {
 func (area *panel_area) handle_dock_splitter(side *dock, moved drag_event) {
 	switch moved.kind {
 	case pointer.Drag:
-		width := moved.position.X
-		if side == &area.right {
-			width = float32(area.size.X) - moved.position.X
+		size, smallest, window := moved.position.X, float32(panel_min_width_dp), float32(area.size.X)
+		switch side {
+		case &area.right:
+			size = window - size
+		case &area.bottom:
+			smallest, window = bottom_dock_min_dp, float32(area.size.Y)
+			size = window - moved.position.Y
 		}
-		widest := float32(area.size.X) * dock_max_fraction / area.density
-		side.Width = max(panel_min_width_dp, min(widest, width/area.density))
+		side.Size = max(smallest, min(window*dock_max_fraction, size)/area.density)
 	case pointer.Release:
 		area.changed()
 	}
 }
 
-func (area *panel_area) handle_group_splitter(above *dock_group, below *dock_group, moved drag_event) {
+func (area *panel_area) handle_group_splitter(side *dock, first *dock_group, second *dock_group, moved drag_event) {
 	switch moved.kind {
 	case pointer.Drag:
-		top := area.group_bounds[above].Min.Y
-		bottom := area.group_bounds[below].Max.Y
+		start, end, position := area.group_bounds[first].Min.Y, area.group_bounds[second].Max.Y, int(moved.position.Y)
 		smallest := area.dp(panel_title_dp) * 2
-		if bottom-top < smallest*2 {
+		if side == &area.bottom {
+			start, end, position = area.group_bounds[first].Min.X, area.group_bounds[second].Max.X, int(moved.position.X)
+			smallest = area.dp(panel_min_width_dp)
+		}
+		if end-start < smallest*2 {
 			return
 		}
-		border := max(top+smallest, min(bottom-smallest, int(moved.position.Y)))
-		total := above.Weight + below.Weight
-		above.Weight = total * float32(border-top) / float32(bottom-top)
-		below.Weight = total - above.Weight
+		border := max(start+smallest, min(end-smallest, position))
+		total := first.Weight + second.Weight
+		first.Weight = total * float32(border-start) / float32(end-start)
+		second.Weight = total - first.Weight
 	case pointer.Release:
 		area.changed()
 	}
 }
 
 func (area *panel_area) layout_dock(gtx layout.Context, side *dock, bounds image.Rectangle) {
-	if bounds.Empty() {
+	groups := area.visible_groups(side)
+	if bounds.Empty() || len(groups) == 0 {
 		return
 	}
-	groups := area.visible_groups(side)
+	is_bottom := side == &area.bottom
 	total := float32(0)
 	for _, group := range groups {
 		total += group.Weight
 	}
 
-	top := bounds.Min.Y
+	// Each group begins where the one before it ended.
+	length := bounds.Dy()
+	if is_bottom {
+		length = bounds.Dx()
+	}
+	start := 0
 	passed := float32(0)
 	for index, group := range groups {
 		passed += group.Weight
-		bottom := bounds.Min.Y + int(float32(bounds.Dy())*passed/total)
+		end := int(float32(length) * passed / total)
 		if index == len(groups)-1 {
-			bottom = bounds.Max.Y
+			end = length
 		}
-		group_bounds := image.Rect(bounds.Min.X, top, bounds.Max.X, bottom)
+		group_bounds := image.Rect(bounds.Min.X, bounds.Min.Y+start, bounds.Max.X, bounds.Min.Y+end)
+		if is_bottom {
+			group_bounds = image.Rect(bounds.Min.X+start, bounds.Min.Y, bounds.Min.X+end, bounds.Max.Y)
+		}
 		area.group_bounds[group] = group_bounds
 		place(gtx, group_bounds, func(gtx layout.Context) layout.Dimensions {
 			area.layout_group(gtx, group, group_bounds.Min)
 			return layout.Dimensions{Size: group_bounds.Size()}
 		})
-		top = bottom
+		start = end
 	}
 
 	// The borders are drawn over the panels, and are easier to grab than they
@@ -518,9 +585,20 @@ func (area *panel_area) layout_dock(gtx layout.Context, side *dock, bounds image
 	line := one_dp(gtx)
 	grab := gtx.Dp(dock_splitter_dp)
 	for _, group := range groups[:len(groups)-1] {
-		y := area.group_bounds[group].Max.Y
+		edge := area.group_bounds[group].Max
+		if is_bottom {
+			fill(gtx, image.Rect(edge.X-line, bounds.Min.Y, edge.X, bounds.Max.Y), theme.border)
+			group.splitter.layout(gtx, image.Rect(edge.X-grab/2, bounds.Min.Y, edge.X+grab/2+1, bounds.Max.Y), image.Point{}, pointer.CursorColResize)
+		} else {
+			fill(gtx, image.Rect(bounds.Min.X, edge.Y-line, bounds.Max.X, edge.Y), theme.border)
+			group.splitter.layout(gtx, image.Rect(bounds.Min.X, edge.Y-grab/2, bounds.Max.X, edge.Y+grab/2+1), image.Point{}, pointer.CursorRowResize)
+		}
+	}
+	if is_bottom {
+		y := bounds.Min.Y + line
 		fill(gtx, image.Rect(bounds.Min.X, y-line, bounds.Max.X, y), theme.border)
-		group.splitter.layout(gtx, image.Rect(bounds.Min.X, y-grab/2, bounds.Max.X, y+grab/2+1), image.Point{}, pointer.CursorRowResize)
+		side.splitter.layout(gtx, image.Rect(bounds.Min.X, y-grab/2-1, bounds.Max.X, y+grab/2), image.Point{}, pointer.CursorRowResize)
+		return
 	}
 	x := bounds.Max.X
 	if side == &area.right {
@@ -557,11 +635,33 @@ func (area *panel_area) layout_group(gtx layout.Context, group *dock_group, orig
 		area.layout_tab(gtx, current, tab, current == active && len(open) > 1, origin)
 		tab_x += width
 	}
-	place(gtx, image.Rect(size.X-close_side, 0, size.X, title_height), func(gtx layout.Context) layout.Dimensions {
-		return area.kit.button(gtx, &active.close_button, button_look{icon: "close", color: theme.text_faded})
+	if len(open) == 1 {
+		tab_x = area.measure_title(gtx, active.title)
+	}
+	area.layout_panel_body(gtx, active, tab_x)
+}
+
+// layout_panel_body draws everything except for the titles, which end at the
+// given position.
+func (area *panel_area) layout_panel_body(gtx layout.Context, current *panel, title_end int) {
+	size := gtx.Constraints.Max
+	title_height := gtx.Dp(panel_title_dp)
+	place(gtx, image.Rect(size.X-title_height, 0, size.X, title_height), func(gtx layout.Context) layout.Dimensions {
+		return area.kit.button(gtx, &current.close_button, button_look{icon: "close", color: theme.text_faded})
 	})
+
+	top := title_height
+	if current.header != nil {
+		in_title := image.Rect(title_end, 0, size.X-title_height, title_height-one_dp(gtx))
+		if in_title.Dx() >= area.dp(current.header_width) {
+			place(gtx, in_title, current.header)
+		} else {
+			top += title_height
+			place(gtx, image.Rect(0, title_height, size.X, top), current.header)
+		}
+	}
 	fill(gtx, image.Rect(0, title_height-one_dp(gtx), size.X, title_height), theme.border)
-	place(gtx, image.Rect(0, title_height, size.X, size.Y), active.contents)
+	place(gtx, image.Rect(0, top, size.X, size.Y), current.contents)
 }
 
 func (area *panel_area) measure_title(gtx layout.Context, title string) int {
@@ -616,11 +716,7 @@ func (area *panel_area) layout_floating(gtx layout.Context, current *panel) {
 		fill(gtx, image.Rect(0, 0, size.X, title_height), theme.title)
 		area.layout_title_text(gtx, current.title, title)
 		current.title_drag.layout(gtx, title, bounds.Min, pointer.CursorDefault)
-		place(gtx, image.Rect(size.X-title_height, 0, size.X, title_height), func(gtx layout.Context) layout.Dimensions {
-			return area.kit.button(gtx, &current.close_button, button_look{icon: "close", color: theme.text_faded})
-		})
-		fill(gtx, image.Rect(0, title_height-one_dp(gtx), size.X, title_height), theme.border)
-		place(gtx, image.Rect(0, title_height, size.X, size.Y), current.contents)
+		area.layout_panel_body(gtx, current, area.measure_title(gtx, current.title))
 
 		grip := gtx.Dp(panel_grip_dp)
 		draw_grip(gtx, image.Rect(size.X-grip, size.Y-grip, size.X, size.Y))
