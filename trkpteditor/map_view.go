@@ -131,8 +131,8 @@ func new_map_view(tiles *tile_store, shaper *text.Shaper) *map_view {
 		tracks:         new_track_layer(),
 		shaper:         shaper,
 		brush_radius:   default_brush_radius,
-		erased:         new_dot_layer(true),
-		touched:        new_dot_layer(true),
+		erased:         &dot_layer{},
+		touched:        &dot_layer{},
 		on_click:       func(float64, float64) {},
 		on_stroke:      func(world_point, world_point, float64) {},
 		on_stroke_end:  func(bool) {},
@@ -141,7 +141,7 @@ func new_map_view(tiles *tile_store, shaper *text.Shaper) *map_view {
 		end_drag:       func(bool) {},
 		on_lasso:       func([]world_point, bool) {},
 		on_right_click: func(float64, float64) {},
-		chosen:         &dot_layer{is_hollow: true, is_accented: true},
+		chosen:         &dot_layer{is_selected: true},
 		layout_controls: func(gtx layout.Context) layout.Dimensions {
 			return layout.Dimensions{}
 		},

@@ -4,6 +4,7 @@ import (
 	"image"
 	"image/color"
 	"math"
+	"slices"
 
 	"gioui.org/f32"
 	"gioui.org/io/pointer"
@@ -22,6 +23,9 @@ const (
 
 	dot_radius_dp = 4
 	dot_ring_dp   = 1.5
+
+	// The corners of a circle that is large enough for an octagon to look wrong.
+	large_circle_corners = 16
 )
 
 type map_tool int
@@ -111,12 +115,11 @@ type dot struct {
 	device_index int
 }
 
-// A dot_layer draws points as separate circles, without lines between them.
+// A dot_layer draws points as separate circles, without lines between them. They
+// are hollow, or look like the selected point.
 type dot_layer struct {
-	dots      []dot
-	is_hollow bool
-	// Whether the middles of the circles are the accent color.
-	is_accented bool
+	dots        []dot
+	is_selected bool
 
 	operations      op.Ops
 	prepared        op.CallOp
@@ -126,12 +129,13 @@ type dot_layer struct {
 	prepared_scale  float64
 }
 
-func new_dot_layer(is_hollow bool) *dot_layer {
-	return &dot_layer{is_hollow: is_hollow}
-}
-
 func (layer *dot_layer) set(dots []dot) {
 	layer.dots = dots
+	layer.is_prepared = false
+}
+
+// redraw is for when the colors have changed.
+func (layer *dot_layer) redraw() {
 	layer.is_prepared = false
 }
 
@@ -167,9 +171,31 @@ func (layer *dot_layer) prepare(camera *map_camera) {
 	layer.prepared_scale = camera.world_size()
 	layer.is_prepared = true
 
+	places := layer.find_places(camera)
+	layer.operations.Reset()
+	recorder := op.Record(&layer.operations)
+	if layer.is_selected {
+		layer.draw_selected(places, camera.density)
+	} else {
+		radius := dot_radius_dp * camera.density
+		outline := octagon(radius)
+		inside := octagon(radius - dot_ring_dp*camera.density)
+		for device_index, centers := range places {
+			for batch := range slices.Chunk(centers, points_per_path) {
+				draw_polygons(&layer.operations, batch, outline, device_color(device_index))
+				draw_polygons(&layer.operations, batch, inside, theme.background)
+			}
+		}
+	}
+	layer.prepared = recorder.Stop()
+}
+
+// find_places returns where to draw circles for each device, from prepared_center.
+func (layer *dot_layer) find_places(camera *map_camera) map[int][]f32.Point {
 	radius := dot_radius_dp * camera.density
-	outline := octagon(radius)
-	inside := octagon(radius - dot_ring_dp*camera.density)
+	if layer.is_selected {
+		radius = selected_point_dp * camera.density
+	}
 	// Circles that are almost on top of each other look the same as one.
 	type cell struct{ x, y, device int }
 	drawn := make(map[cell]bool)
@@ -190,37 +216,44 @@ func (layer *dot_layer) prepare(camera *map_camera) {
 		drawn[place] = true
 		places[current.device_index] = append(places[current.device_index], f32.Pt(float32(x), float32(y)))
 	}
+	return places
+}
 
-	layer.operations.Reset()
-	recorder := op.Record(&layer.operations)
-	for device_index, centers := range places {
-		for start := 0; start < len(centers); start += points_per_path {
-			batch := centers[start:min(len(centers), start+points_per_path)]
-			draw_octagons(&layer.operations, batch, outline, device_color(device_index))
-			if layer.is_hollow {
-				middle := theme.background
-				if layer.is_accented {
-					middle = theme.accent
-				}
-				draw_octagons(&layer.operations, batch, inside, middle)
+// draw_selected matches layout_selected_point. Each ring is drawn for every point
+// before the next ring, so that points close together share one outline instead
+// of covering each other.
+func (layer *dot_layer) draw_selected(places map[int][]f32.Point, density float64) {
+	radius := math.Round(selected_point_dp * density)
+	ring := math.Round(selected_outline_dp * density)
+	draw := func(radius float64, color_of func(device_index int) color.NRGBA) {
+		corners := polygon(radius, large_circle_corners)
+		for device_index, centers := range places {
+			for batch := range slices.Chunk(centers, points_per_path) {
+				draw_polygons(&layer.operations, batch, corners, color_of(device_index))
 			}
 		}
 	}
-	layer.prepared = recorder.Stop()
+	draw(radius+2*ring, func(int) color.NRGBA { return theme.text })
+	draw(radius+ring, func(int) color.NRGBA { return theme.background })
+	draw(radius, device_color)
 }
 
-// octagon looks round at this size, and needs far fewer calculations than a
+// octagon looks round when it's small, and needs far fewer calculations than a
 // circle.
-func octagon(radius float64) [8]f32.Point {
-	var corners [8]f32.Point
+func octagon(radius float64) []f32.Point {
+	return polygon(radius, 8)
+}
+
+func polygon(radius float64, count int) []f32.Point {
+	corners := make([]f32.Point, count)
 	for index := range corners {
-		angle := (float64(index) + 0.5) * math.Pi / 4
+		angle := (float64(index) + 0.5) * 2 * math.Pi / float64(count)
 		corners[index] = f32.Pt(float32(radius*math.Cos(angle)), float32(radius*math.Sin(angle)))
 	}
 	return corners
 }
 
-func draw_octagons(operations *op.Ops, centers []f32.Point, corners [8]f32.Point, value color.NRGBA) {
+func draw_polygons(operations *op.Ops, centers []f32.Point, corners []f32.Point, value color.NRGBA) {
 	var path clip.Path
 	path.Begin(operations)
 	for _, center := range centers {

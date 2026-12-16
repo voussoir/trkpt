@@ -205,4 +205,7 @@ func (gui *editor) set_dark_mode(is_dark bool) {
 	gui.kit.apply_theme()
 	gui.view.tiles.set_inverted(is_dark)
 	gui.view.tracks.redraw()
+	for _, layer := range []*dot_layer{gui.view.erased, gui.view.touched, gui.view.chosen} {
+		layer.redraw()
+	}
 }
