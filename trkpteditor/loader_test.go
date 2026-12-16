@@ -249,3 +249,9 @@ func TestDescribeTimes(t *testing.T) {
 		}
 	}
 }
+
+func TestDayListFormat(t *testing.T) {
+	if got := (day{2026, time.December, 15}).format(day_list_format); got != "2026-12-15 Tue" {
+		t.Errorf("got %q", got)
+	}
+}

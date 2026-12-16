@@ -84,7 +84,7 @@ func (gui *editor) layout_day_row(gtx layout.Context, button *widget.Clickable, 
 	is_selected := times.start < gui.times.end && times.end > gui.times.start
 	return gui.kit.row(gtx, button, day_row_dp, is_selected, func(gtx layout.Context) layout.Dimensions {
 		children := []layout.FlexChild{
-			layout.Flexed(1, gui.kit.label_widget(summary.day.String(), theme.text)),
+			layout.Flexed(1, gui.kit.label_widget(summary.day.format(day_list_format), theme.text)),
 		}
 		for device, count := range summary.counts {
 			if count == 0 || len(summary.counts) == 1 {

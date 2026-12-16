@@ -38,13 +38,19 @@ func (value day) before(other day) bool {
 	return value.date < other.date
 }
 
+func (value day) format(layout string) string {
+	return time.Date(value.year, value.month, value.date, 0, 0, 0, 0, time.UTC).Format(layout)
+}
+
 func (value day) String() string {
-	return time.Date(value.year, value.month, value.date, 0, 0, 0, 0, time.UTC).Format(date_format)
+	return value.format(date_format)
 }
 
 const (
 	date_format      = "Mon 2 Jan 2006"
 	date_time_format = "Mon 2 Jan 2006 15:04"
+	// The list of days lines up better with the numbers first.
+	day_list_format = "2006-01-02 Mon"
 )
 
 // describe_times names whole days by their dates, and other ranges by their
