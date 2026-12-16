@@ -165,17 +165,27 @@ func (gui *editor) handle_timeline(gtx layout.Context) {
 			line.scroll(int64(float64(moved.Scroll.X) * milliseconds_per_pixel))
 
 		case pointer.Press:
-			if line.mode != drag_nothing || moved.Buttons != pointer.ButtonPrimary {
+			if line.mode != drag_nothing {
 				continue
 			}
-			if line.has_pressed && moved.Time-line.last_press < double_click_time {
-				line.show(gui.times)
+			switch moved.Buttons {
+			case pointer.ButtonPrimary:
+				if line.has_pressed && moved.Time-line.last_press < double_click_time {
+					line.show(gui.times)
+					line.has_pressed = false
+					continue
+				}
+				line.last_press = moved.Time
+				line.has_pressed = true
+				line.mode = gui.timeline_target(gtx, moved.Position)
+			case pointer.ButtonSecondary, pointer.ButtonTertiary:
+				// As on the map, these always move the view.
 				line.has_pressed = false
+				line.mode = drag_window
+			default:
+				// More than one button at once.
 				continue
 			}
-			line.last_press = moved.Time
-			line.has_pressed = true
-			line.mode = gui.timeline_target(gtx, moved.Position)
 			line.pointer = moved.PointerID
 			line.drag_from = moved.Position.X
 			line.drag_times = gui.times

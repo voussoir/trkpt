@@ -82,6 +82,28 @@ func TestDraggingTheMiddleMovesTheRange(t *testing.T) {
 	}
 }
 
+func TestTheRightButtonMovesTheTimeline(t *testing.T) {
+	for _, button := range []pointer.Buttons{pointer.ButtonSecondary, pointer.ButtonTertiary} {
+		// From the middle of the range, and from one of its ends.
+		for _, hour := range []int{12, 0} {
+			tester := opened_tester(t)
+			line := &tester.gui.timeline
+			times, window := tester.gui.times, line.window
+			from, to := tester.timeline_position(at_hour(9, hour)), tester.timeline_position(at_hour(9, hour+6))
+			tester.drag_with(button, from, tester.timeline_position(at_hour(9, hour+2)), to)
+			if tester.gui.times != times {
+				t.Errorf("%v from %d:00 changed the range to %+v", button, hour, tester.gui.times)
+			}
+			if x := tester.timeline_position(at_hour(9, hour)).X; math.Abs(float64(x-to.X)) > 1 {
+				t.Errorf("%v from %d:00 moved the time under the mouse to %v, want %v", button, hour, x, to.X)
+			}
+			if line.window.end-line.window.start != window.end-window.start {
+				t.Errorf("%v from %d:00 zoomed the timeline", button, hour)
+			}
+		}
+	}
+}
+
 func TestScrollingZoomsTheTimeline(t *testing.T) {
 	tester := opened_tester(t)
 	place := tester.timeline_position(at_hour(9, 6))

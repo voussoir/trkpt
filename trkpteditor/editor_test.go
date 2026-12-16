@@ -94,6 +94,10 @@ func (tester *editor_tester) wait(t *testing.T) {
 }
 
 func (tester *editor_tester) drag(from f32.Point, steps ...f32.Point) {
+	tester.drag_with(pointer.ButtonPrimary, from, steps...)
+}
+
+func (tester *editor_tester) drag_with(button pointer.Buttons, from f32.Point, steps ...f32.Point) {
 	send := func(kind pointer.Kind, buttons pointer.Buttons, position f32.Point) {
 		tester.clock += 10 * time.Millisecond
 		tester.router.Queue(pointer.Event{
@@ -102,10 +106,10 @@ func (tester *editor_tester) drag(from f32.Point, steps ...f32.Point) {
 		tester.frame()
 		tester.frame()
 	}
-	send(pointer.Press, pointer.ButtonPrimary, from)
+	send(pointer.Press, button, from)
 	last := from
 	for _, step := range steps {
-		send(pointer.Move, pointer.ButtonPrimary, step)
+		send(pointer.Move, button, step)
 		last = step
 	}
 	send(pointer.Release, 0, last)

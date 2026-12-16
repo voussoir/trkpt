@@ -81,7 +81,7 @@ When a database is opened, today is loaded. If today has no points, the most rec
 
 - The previous and next day buttons stay at the top of the Days panel.
 - Click a day to load it, or Shift-click for a span. A range can cross midnight.
-- The timeline shows point density for each device. Scroll to zoom from hours to months, drag the ends to resize the range, or drag the middle to move it.
+- The timeline shows point density for each device. Scroll to zoom from hours to months, drag the ends to resize the range, or drag the middle to move it. Dragging outside the range pans, and so does dragging anywhere with the right or middle button.
 - Typed times give exact ranges.
 - Days and times use the computer's time zone until another is chosen. The zone in use is always shown, and daylight saving changes are respected.
 
