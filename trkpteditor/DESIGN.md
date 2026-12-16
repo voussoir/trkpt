@@ -129,7 +129,7 @@ Changing what's shown never discards unsaved edits.
 |---|---|
 | Eraser | Marks points under the brush as deleted |
 | Restore brush | Shows deleted points as hollow circles and brings back those under the brush |
-| Move map | Click to select a point or homepoint. Once it's selected, drag it to move it |
+| Move map | Click to select a point or homepoint. If both are near the mouse, the homepoint is selected. Once it's selected, drag it to move it |
 | Lasso | Draw around points, then delete or restore them. Hold Shift to add to the ones already chosen |
 | Interpolate | Add a point halfway between two points |
 | Straighten | Move the points between two others onto a line, skipping any that would move more than 30 m |

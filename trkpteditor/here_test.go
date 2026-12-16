@@ -264,6 +264,26 @@ func TestSelectingAHomepoint(t *testing.T) {
 	}
 }
 
+func TestHomepointsAreSelectedBeforePoints(t *testing.T) {
+	tester := here_tester(t)
+	gui := tester.gui
+	// There are points in both of these places. The second is at the edge of the
+	// homepoint's icon.
+	for _, lat := range []float64{40, 40.0001} {
+		x, y := gui.view.camera.screen_from_lat_lon(lat, 10)
+		gui.view.hide_homepoints = false
+		gui.click_map(x, y)
+		if home, ok := gui.selected_homepoint(); !ok || home.name != "Work" || gui.view.selected_point != nil {
+			t.Errorf("clicking %v selected %+v and %+v", lat, home, gui.view.selected_point)
+		}
+		gui.view.hide_homepoints = true
+		gui.click_map(x, y)
+		if _, ok := gui.selected_homepoint(); ok || gui.view.selected_point == nil {
+			t.Errorf("clicking %v with homepoints hidden didn't select the point", lat)
+		}
+	}
+}
+
 func TestIsolateSegment(t *testing.T) {
 	tester := here_tester(t)
 	gui := tester.gui

@@ -484,12 +484,13 @@ func (gui *editor) click_map(x float64, y float64) {
 		return
 	}
 	gui.deselect()
-	if point, ok := gui.find_point_at(x, y); ok {
-		gui.view.selected_point = &point
-		return
-	}
+	// Homepoints come first, because they often have many points around them.
 	if home, ok := gui.view.find_homepoint(x, y, home_click_dp*camera.density); ok {
 		gui.select_homepoint(home)
+		return
+	}
+	if point, ok := gui.find_point_at(x, y); ok {
+		gui.view.selected_point = &point
 	}
 }
 
