@@ -138,6 +138,8 @@ The Tracks panel then lists each time that a device was there. A trip that passe
 
 A track is a run of one device's points, with no gap over 5 minutes. This is trkpt's `STOP_OVER_THRESHOLD`. Erased points still count towards this, so erasing the middle of a long stay doesn't split it into two tracks. A track that is completely erased is only listed while the restore brush is in use.
 
+If nothing is found, the list is simply empty, and the range of times stays the same.
+
 The area is outlined and stays fixed while you pan. It only changes when you press **When was I here** again.
 
 **Clearing the area.** The X shows everything within the range of times again, without moving the map. If the range is still the one that was found by the search, it goes back to the one from before. Otherwise, a place that's visited often would load almost the whole database. In a test database, the ranges found at 6 of 7 homepoints contained 77 to 100% of all the points.

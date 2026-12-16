@@ -366,12 +366,14 @@ func (gui *editor) handle_result(result *load_result) {
 	}
 
 	gui.view.cancel()
-	if result.view.area != nil && restoring == nil && gui.view.tool != tool_restore && !gui.has_remaining(result.view.tracks) {
-		gui.problem = "There are no points in this area."
-		return
-	}
-
 	was_shown := gui.times
+	if result.view.area != nil && len(result.view.tracks) == 0 {
+		// Nothing was found, so there is no range to change to.
+		result.view.times = gui.times
+		if restoring != nil {
+			result.view.times = restoring.times
+		}
+	}
 	is_new := is_opening || gui.current == nil || gui.current.path != result.view.path
 	was_changed := !is_new && result.view.fingerprint != gui.fingerprint
 	gui.fingerprint = result.view.fingerprint
@@ -407,7 +409,9 @@ func (gui *editor) handle_result(result *load_result) {
 	} else if result.view.area != nil {
 		gui.before_search = gui.searched_from
 		gui.panels.show(panel_tracks)
-		gui.timeline.show(gui.times)
+		if len(result.view.tracks) > 0 {
+			gui.timeline.show(gui.times)
+		}
 	}
 	gui.refresh_shown()
 	if result.view.should_fit {
@@ -519,18 +523,6 @@ func (gui *editor) set_erased(tracks []device_track) {
 		}
 	}
 	gui.view.erased.set(dots)
-}
-
-// has_remaining is whether any of the points haven't been erased.
-func (gui *editor) has_remaining(tracks []device_track) bool {
-	for _, track := range tracks {
-		for index := range track.points {
-			if !gui.edits.is_deleted(&track.points[index]) {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 // find_point_at only finds points while they can be seen one by one.
@@ -832,6 +824,8 @@ func (gui *editor) layout_status(gtx layout.Context) layout.Dimensions {
 		message = "Open a trkpt database to begin."
 	case len(gui.shown) == 0 && len(gui.current.tracks) > 0:
 		message = "Every point in this range is hidden or erased."
+	case gui.is_here() && len(gui.current.tracks) == 0:
+		message = "There are no points in this area."
 	case len(gui.shown) == 0:
 		message = "There are no points in this range."
 	case gui.has_unsaved():

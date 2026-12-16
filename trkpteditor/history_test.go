@@ -113,14 +113,15 @@ func TestWhatCountsAsAStep(t *testing.T) {
 	gui.show_day(day{2026, time.December, 5})
 	expect("the same day, and then another", 1)
 
-	// Searching where nothing is found leaves nothing to go back to.
+	// Searching where nothing is found is a step too.
 	gui.view.camera.center = world_from_lat_lon(-30, 100)
 	tester.frame()
 	gui.when_was_i_here()
 	tester.wait(t)
-	gui.go_back()
-	if gui.times != (day{2026, time.December, 1}).times(time.UTC) {
-		t.Errorf("after a search that failed, going back shows %s", describe_shown(gui))
+	expect("an empty search", 1)
+	tester.press_back(t)
+	if gui.times != (day{2026, time.December, 5}).times(time.UTC) || gui.view.camera.zoom != 12 {
+		t.Errorf("after an empty search, going back shows %s", describe_shown(gui))
 	}
 
 	for date := range 200 {

@@ -50,7 +50,7 @@ func (gui *editor) remember() {
 	}
 	state := gui.current_state()
 	if last := len(gui.history) - 1; last >= 0 && gui.history[last].is_same_choice(&state) {
-		// What was chosen after it wasn't found, or turned out to be the same.
+		// What was chosen after it couldn't be read, or turned out to be the same.
 		gui.history = gui.history[:last]
 	}
 	gui.history = append(gui.history, state)

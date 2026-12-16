@@ -146,10 +146,12 @@ func (gui *editor) layout_day_list(gtx layout.Context) layout.Dimensions {
 
 	if len(panel.rows) == 0 {
 		message := ""
-		if gui.density.snapshot().loading {
+		if gui.density.snapshot().loading && !gui.is_here() {
 			message = "Finding days with points..."
 		} else if len(gui.devices) > 0 && len(gui.visible_devices()) == 0 {
 			message = "Every device is hidden."
+		} else if gui.is_here() {
+			message = "There are no days with points here."
 		}
 		return layout.UniformInset(ui_padding_dp).Layout(gtx, gui.kit.label_widget(message, theme.text_faded))
 	}

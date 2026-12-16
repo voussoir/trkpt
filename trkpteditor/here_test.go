@@ -381,16 +381,51 @@ func TestEveryRangeHasTracks(t *testing.T) {
 	expect_shown(t, gui, 8, 1)
 }
 
-func TestNoPointsHereKeepsTheView(t *testing.T) {
+func TestNothingHereIsAnEmptyResult(t *testing.T) {
 	tester := here_tester(t)
-	before := tester.gui.current
-	tester.gui.view.camera.center = world_from_lat_lon(-30, 100)
-	tester.frame()
-	tester.gui.when_was_i_here()
+	gui := tester.gui
+	gui.clear_area()
 	tester.wait(t)
-	if tester.gui.current != before || tester.gui.problem == "" {
-		t.Errorf("the problem is %q", tester.gui.problem)
+	before := gui.times
+	window := gui.timeline.window
+	gui.view.camera.center = world_from_lat_lon(-30, 100)
+	tester.frame()
+	gui.when_was_i_here()
+	tester.wait(t)
+	expect_shown(t, gui, 0, 0)
+	if gui.problem != "" || !gui.is_here() || gui.view.searched_area == nil {
+		t.Errorf("the problem is %q, or there is no outline", gui.problem)
 	}
+	if len(gui.found.rows) != 0 || len(gui.days.rows) != 0 {
+		t.Errorf("%d tracks and %d days are listed", len(gui.found.rows), len(gui.days.rows))
+	}
+	if gui.times != before || gui.timeline.window != window {
+		t.Errorf("the range changed to %s", describe_shown(gui))
+	}
+	// None of these have anywhere to go.
+	gui.show_previous_day()
+	gui.show_next_day()
+	gui.step_track(-1)
+	gui.step_track(1)
+	tester.frame()
+
+	// Searching somewhere else works as usual, and so do the X and Back.
+	gui.view.camera.center = world_from_lat_lon(40, 10)
+	tester.frame()
+	gui.when_was_i_here()
+	tester.wait(t)
+	expect_shown(t, gui, 3, 2)
+	tester.press_back(t)
+	expect_shown(t, gui, 0, 0)
+	if !gui.is_every_day_here() {
+		t.Error("going back to an empty area changed its range")
+	}
+	gui.clear_area()
+	tester.wait(t)
+	if gui.times != before || gui.is_here() {
+		t.Errorf("after clearing the area, showing %s", describe_shown(gui))
+	}
+	expect_shown(t, gui, 1, 2)
 }
 
 func TestAreasAcrossThe180thMeridian(t *testing.T) {
