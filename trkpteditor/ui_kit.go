@@ -62,6 +62,8 @@ func new_ui_kit(shaper *text.Shaper) *ui_kit {
 		"move_map":  icons.ActionPanTool,
 		"next":      icons.NavigationChevronRight,
 		"previous":  icons.NavigationChevronLeft,
+		"radio_off": icons.ToggleRadioButtonUnchecked,
+		"radio_on":  icons.ToggleRadioButtonChecked,
 		"redo":      icons.ContentRedo,
 		"restore":   icons.ImageBrush,
 		"save":      icons.ContentSave,

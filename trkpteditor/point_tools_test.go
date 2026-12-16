@@ -2,6 +2,7 @@ package main
 
 import (
 	"database/sql"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -395,13 +396,22 @@ func TestContextMenus(t *testing.T) {
 	}
 
 	right_click(tester.on_map(40.0002, 10))
-	if len(shown) != 6 || shown[0] != menu_delete || gui.view.selected_point == nil {
+	if len(shown) != 7 || shown[0] != menu_delete || gui.view.selected_point == nil {
 		t.Errorf("a point's menu has %v", shown)
 	}
-	shown = nil
 	right_click(tester.on_map(40.001, 10.001))
-	if len(shown) != 0 {
+	if !reflect.DeepEqual(shown, []menu_action{menu_add_homepoint}) {
 		t.Errorf("the map's menu has %v", shown)
+	}
+	gui.handle_menu(menu_add_homepoint)
+	home, ok := gui.selected_homepoint()
+	if !ok || !close_to(home.lat, 40.001, 1e-5) || !close_to(home.lon, 10.001, 1e-5) {
+		t.Errorf("the new homepoint is %+v", home)
+	}
+	gui.deselect()
+	right_click(tester.on_map(40.001, 10.001))
+	if !reflect.DeepEqual(shown, []menu_action{menu_delete}) {
+		t.Errorf("a homepoint's menu has %v", shown)
 	}
 }
 

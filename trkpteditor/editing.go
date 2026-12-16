@@ -187,6 +187,7 @@ func (gui *editor) update_title() {
 // afterwards, unless something went wrong.
 func (gui *editor) save(skip_conflicts bool, afterwards func()) {
 	gui.view.cancel()
+	gui.submit_home_form()
 	if gui.is_saving || gui.current == nil {
 		return
 	}
@@ -349,7 +350,7 @@ func (gui *editor) request_quit() {
 // tools.
 func (gui *editor) is_typing(gtx layout.Context) bool {
 	for _, field := range []*widget.Editor{
-		&gui.zones.filter,
+		&gui.zones.filter, &gui.home_form.name, &gui.home_form.radius,
 		&gui.timeline.start_field.editor, &gui.timeline.end_field.editor,
 	} {
 		if gtx.Focused(field) {

@@ -1,7 +1,7 @@
 trkpteditor design
 ==================
 
-Status: milestones 1 to 3 are done. See [Milestones](#milestones).
+Status: milestones 1 to 4 are done. See [Milestones](#milestones).
 
 trkpteditor is a desktop viewer and editor for trkpt databases. It shows recorded tracks on a map, lets you choose what to view by time or by place, and lets you edit trackpoints and homepoints. It can also export what you're viewing to GPX.
 
@@ -34,7 +34,7 @@ Not included: importing GPX, recording, merging databases, upgrading database sc
 ## Layout
 
 - **Menu bar:** **File** contains Open, Save, Export to GPX and Quit. On a Mac, Quit is in the menu named after the program. **Edit** contains Undo, Redo and the tools. **View** shows or hides each panel and switches between light and dark. It also has Zoom in, Zoom out and Fit track.
-- **Toolbar:** Undo, Redo and Save, then the tools: moving the map, the eraser and the restore brush. After those, it describes what's showing, and has room for messages, such as the number of unsaved changes. The size of the brush is shown over the map.
+- **Toolbar:** Undo, Redo and Save, then the tools: moving the map, the eraser, the restore brush and the lasso. After those, it describes what's showing, and has room for messages, such as the number of unsaved changes. The size of the brush is shown over the map.
 - **Center:** the map.
 - **Panels:** Days, Visits, Homepoints, Details and Timeline.
 
@@ -129,16 +129,22 @@ Changing what's shown never discards unsaved edits.
 |---|---|
 | Eraser | Marks points under the brush as deleted |
 | Restore brush | Shows deleted points as hollow circles and brings back those under the brush |
-| Select | Select or drag one point or homepoint |
-| Lasso | Draw around points, then delete or restore them |
+| Move map | Click to select a point or homepoint. Once it's selected, drag it to move it |
+| Lasso | Draw around points, then delete or restore them. Hold Shift to add to the ones already chosen |
 | Interpolate | Add a point halfway between two points |
 | Straighten | Move the points between two others onto a line, skipping any that would move more than 30 m |
 | Use as start / end | Set the start or end time to the selected point's |
 | Isolate segment | Show only the segment containing the selected point |
 
-**Brush.** It's a circle sized in screen pixels, with its size also shown in meters. Points are tested against the whole path between mouse positions, so fast strokes don't skip any. Affected points turn hollow during the stroke, and each stroke is one undo step. Escape cancels a stroke. `[` and `]` change the size of the brush, and `M`, `E` and `R` choose moving the map, the eraser and the restore brush.
+**Brush.** It's a circle sized in screen pixels, with its size also shown in meters. Points are tested against the whole path between mouse positions, so fast strokes don't skip any. Affected points turn hollow during the stroke, and each stroke is one undo step. Escape cancels a stroke. `[` and `]` change the size of the brush, and `M`, `E`, `R` and `L` choose moving the map, the eraser, the restore brush and the lasso.
 
 **What can be edited.** A point is affected only if its device is visible and unlocked, it's inside the time range and ticked visits, and it passes the accuracy filter.
+
+**Right-click menu.** Right-clicking a point, a homepoint or the map shows what can be done there. Like the menu bar, it's the system's own menu. The same actions are in the Details panel.
+
+**Moving a point.** It has to be selected before it can be dragged, which prevents accidents. While it's dragged, a line shows where it will connect. Escape puts it back.
+
+**Deleting.** The Delete key erases the selected point, the points chosen with the lasso, or the selected homepoint.
 
 **One device at a time.** Interpolate and Straighten need both points to be from the same device.
 
@@ -149,9 +155,9 @@ After a long stay is erased, the line breaks there if the gap is over 5 minutes.
 Homepoints look as they do in trkpt: a yellow house icon with a translucent circle showing the radius. They can be hidden.
 
 - **Create:** right-click the map and choose **Add homepoint here**. This replaces trkpt's long press.
-- **Edit:** a dialog sets the name, radius in meters and pruning level.
-- **Move and resize:** with the Select tool, click a homepoint to select it. Then drag the icon to move it, or the edge of the circle to change the radius. Selecting it first prevents accidental moves.
-- **Delete:** from the dialog, the Details panel or the Delete key.
+- **Edit:** while a homepoint is selected, its name, radius in meters and pruning level can be changed in the Details panel. A new homepoint is selected right away, ready for its name to be typed.
+- **Move and resize:** click a homepoint to select it. Then drag the icon to move it, or the edge of the circle to change the radius. Selecting it first prevents accidental moves.
+- **Delete:** from the right-click menu, the Details panel or the Delete key.
 - **Go to:** choose one in the **Homepoints** panel to center the map on it.
 
 The pruning levels use trkpt's wording: "Keep all, no sleep", "Prune stays, can sleep" and "Prune all, can sleep". New homepoints default to "Prune stays, can sleep", as in trkpt, with a radius of 25 m. The name can't be blank, and the radius must be more than 0.
@@ -217,7 +223,7 @@ The schema is defined in `Database.kt`. The editor opens only version 3 database
 Two behaviors to handle, both confirmed with SQLite:
 
 1. **The R-tree is approximate.** It stores 32-bit values, so a current timestamp became a range 262 seconds wide, and positions were off by about a meter. **When was I here** can use it to narrow down the points, but must then check the exact `lat` and `lon`. Time ranges must use the `(device_id, time)` index.
-2. **Deleted points still reserve their timestamp.** `UNIQUE (device_id, time)` includes them, so interpolating at the time of a deleted point fails. The editor will use the nearest free millisecond.
+2. **Deleted points still reserve their timestamp.** `UNIQUE (device_id, time)` includes them, so interpolating at the time of a deleted point fails. The editor uses the nearest free millisecond. It checks again while saving, because points that aren't accurate enough to show also use up their times.
 
 ### Merging again later
 
@@ -272,5 +278,5 @@ A crash loses unsaved edits. A crash during a save doesn't leave it half done, b
 1. **Foundation (done).** Confirm that the SQLite driver can read the R-tree and run the triggers, show the map, and convert the icons.
 2. **Viewer (done).** Docked and floating panels, devices, days, time range, When was I here, visits, homepoints, details and GPX export. Never writes to the database.
 3. **Eraser and saving (done).** Eraser, restore brush, undo and Save.
-4. **Remaining editing.** Homepoint editing, select, drag, lasso, interpolate, straighten and isolate.
+4. **Remaining editing (done).** Homepoint editing, select, drag, lasso, interpolate, straighten and isolate.
 5. **Later ideas.** Automatic cloud detection, removing old points inside homepoints, a heatmap for very large ranges, and crash recovery.

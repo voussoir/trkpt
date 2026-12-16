@@ -82,9 +82,14 @@ type editor struct {
 	// Waiting for a second point, to interpolate or straighten.
 	pairing *pairing
 	// The points chosen with the lasso, by ID.
-	lassoed  map[int64]lassoed_point
-	lasso    lasso_controls
-	controls editing_controls
+	lassoed          map[int64]lassoed_point
+	lasso            lasso_controls
+	home_form        home_form
+	was_in_home_form bool
+	// The place that was right-clicked.
+	context_lat float64
+	context_lon float64
+	controls    editing_controls
 	// What the file was like when it was last read or saved.
 	fingerprint file_fingerprint
 	is_saving   bool
@@ -464,9 +469,9 @@ func (gui *editor) right_click_map(x float64, y float64) {
 	}
 	gui.pairing = nil
 	gui.click_map(x, y)
-	if items := gui.context_menu(); len(items) > 0 {
-		gui.show_popup(items)
-	}
+	lat, lon := lat_lon_from_world(gui.view.camera.world_from_screen(x, y))
+	gui.context_lat, gui.context_lon = lat, wrap_longitude(lon)
+	gui.show_popup(gui.context_menu())
 }
 
 // click_map selects whatever is under the mouse.
@@ -571,6 +576,8 @@ func (gui *editor) handle_menu(action menu_action) {
 		gui.set_tool(tool_lasso)
 	case menu_delete:
 		gui.delete_selected()
+	case menu_add_homepoint:
+		gui.add_homepoint(gui.context_lat, gui.context_lon)
 	case menu_interpolate, menu_straighten:
 		gui.begin_pairing(action)
 	case menu_use_start:

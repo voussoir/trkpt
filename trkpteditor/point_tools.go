@@ -15,6 +15,10 @@ const (
 	// Straightening leaves out points that would move further than this, as in
 	// trkpt. They are probably not part of the same straight line.
 	straighten_limit = 30
+
+	// How close the mouse must be to the edge of a homepoint's circle to resize
+	// it.
+	radius_grab_dp = 7
 )
 
 // A pairing is waiting for a second point to be clicked.
@@ -28,15 +32,18 @@ type dragged_object int
 const (
 	dragging_nothing dragged_object = iota
 	dragging_point
+	dragging_homepoint
+	dragging_radius
 )
 
-// An object_drag moves the selected point.
+// An object_drag moves the selected point or homepoint.
 type object_drag struct {
 	object dragged_object
 	// From the mouse to the middle of the object, in pixels.
 	offset_x float64
 	offset_y float64
 	point    trkpt
+	home     homepoint
 }
 
 func (gui *editor) is_locked(device_id string) bool {
@@ -68,7 +75,22 @@ func (gui *editor) begin_object_drag(x float64, y float64) bool {
 			return true
 		}
 	}
-	return false
+	home, ok := gui.selected_homepoint()
+	if !ok || gui.view.hide_homepoints {
+		return false
+	}
+	home_x, home_y := camera.screen_from_lat_lon(home.lat, home.lon)
+	distance := math.Hypot(home_x-x, home_y-y)
+	radius := home.radius / camera.meters_per_pixel(home.lat)
+	switch {
+	case distance <= home_click_dp*camera.density:
+		gui.drag = object_drag{object: dragging_homepoint, offset_x: home_x - x, offset_y: home_y - y, home: home}
+	case math.Abs(distance-radius) <= radius_grab_dp*camera.density:
+		gui.drag = object_drag{object: dragging_radius, home: home}
+	default:
+		return false
+	}
+	return true
 }
 
 func (gui *editor) continue_object_drag(x float64, y float64) {
@@ -80,6 +102,13 @@ func (gui *editor) continue_object_drag(x float64, y float64) {
 		moved := gui.drag.point
 		gui.view.selected_point = &moved
 		gui.view.preview = gui.neighbors(moved)
+	case dragging_homepoint:
+		gui.drag.home.lat, gui.drag.home.lon = lat, lon
+		gui.preview_homepoint(gui.drag.home)
+	case dragging_radius:
+		center := trkpt{lat: gui.drag.home.lat, lon: gui.drag.home.lon}
+		gui.drag.home.radius = math.Max(1, math.Round(distance_between(center, trkpt{lat: lat, lon: lon})))
+		gui.preview_homepoint(gui.drag.home)
 	}
 }
 
@@ -96,6 +125,11 @@ func (gui *editor) end_object_drag(is_finished bool) {
 		gui.view.selected_point = &before
 		if is_finished && (before.lat != drag.point.lat || before.lon != drag.point.lon) {
 			gui.make_edit(edit_step{points: []point_edit{{before: before, after: drag.point}}})
+		}
+	case dragging_homepoint, dragging_radius:
+		gui.refresh_homepoints()
+		if is_finished {
+			gui.change_homepoint(drag.home)
 		}
 	}
 }
@@ -298,7 +332,8 @@ func (gui *editor) straighten(first trkpt, second trkpt) {
 	gui.notice = "Straightened " + format_points(len(step.points))
 }
 
-// delete_selected erases the selected point, or everything in the lasso.
+// delete_selected erases the selected point, or everything in the lasso, or
+// removes the selected homepoint.
 func (gui *editor) delete_selected() {
 	if len(gui.lassoed) > 0 {
 		gui.change_lassoed(true)
@@ -308,11 +343,19 @@ func (gui *editor) delete_selected() {
 		if !gui.refuse_locked(point.device_id) {
 			gui.make_edit(set_deleted([]trkpt{*point}, true))
 		}
+		return
+	}
+	if home, ok := gui.selected_homepoint(); ok {
+		gui.delete_homepoint(home)
 	}
 }
 
 func (gui *editor) has_deletable() bool {
-	return gui.count_lassoed(false) > 0 || gui.view.selected_point != nil
+	if gui.count_lassoed(false) > 0 || gui.view.selected_point != nil {
+		return true
+	}
+	_, has_home := gui.selected_homepoint()
+	return has_home
 }
 
 func (gui *editor) isolate_segment() {

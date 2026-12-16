@@ -77,6 +77,7 @@ func (view *map_view) layout_homepoints(gtx layout.Context) {
 			fill_circle(gtx, x, y, radius, color_homepoint_radius)
 		}
 		if view.has_home && view.selected_home == home.id {
+			view.layout_home_handles(gtx, home)
 			fill_circle(gtx, x, y, float64(side)*0.75, theme.accent)
 		}
 		offset := op.Offset(image.Pt(int(math.Round(x))-side/2, int(math.Round(y))-side/2)).Push(gtx.Ops)

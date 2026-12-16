@@ -254,7 +254,7 @@ func TestSelectingAHomepoint(t *testing.T) {
 	if !ok || home.name != "home" {
 		t.Fatalf("selected %+v", home)
 	}
-	if details := homepoint_details(home); details[4].value != "Keep all, no sleep" {
+	if details := homepoint_details(home); details[0].value != "41.0000000" || prune_level_names[home.prune_level] != "Keep all, no sleep" {
 		t.Errorf("the details are %v", details)
 	}
 	gui.view.hide_homepoints = true

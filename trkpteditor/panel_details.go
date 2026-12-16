@@ -20,6 +20,7 @@ type details_panel struct {
 	list          scroll_list
 	values        []widget.Selectable
 	point_buttons [6]widget.Clickable
+	home_button   widget.Clickable
 }
 
 type detail struct {
@@ -49,17 +50,11 @@ func point_details(point trkpt, location *time.Location) []detail {
 	return details
 }
 
+// homepoint_details are the ones that can't be typed.
 func homepoint_details(home homepoint) []detail {
-	pruning := strconv.Itoa(home.prune_level)
-	if home.prune_level >= 0 && home.prune_level < len(prune_level_names) {
-		pruning = prune_level_names[home.prune_level]
-	}
 	return []detail{
-		{"Homepoint", home.name},
 		{"Latitude", fmt.Sprintf("%.7f", home.lat)},
 		{"Longitude", fmt.Sprintf("%.7f", home.lon)},
-		{"Radius", format_distance(home.radius)},
-		{"Pruning", pruning},
 	}
 }
 
@@ -93,6 +88,9 @@ func (gui *editor) handle_details(gtx layout.Context) {
 		for gui.details.point_buttons[index].Clicked(gtx) {
 			gui.handle_menu(current.action)
 		}
+	}
+	for gui.details.home_button.Clicked(gtx) {
+		gui.delete_selected()
 	}
 }
 
@@ -138,7 +136,12 @@ func (gui *editor) layout_details_panel(gtx layout.Context) layout.Dimensions {
 			})
 		}
 	case has_home:
+		gui.handle_home_form(gtx, home)
+		rows = append(rows, gui.home_form_rows(home)...)
+		add_gap()
 		add_details(homepoint_details(home))
+		add_gap()
+		add_button(&panel.home_button, button_look{icon: "delete", label: "Delete homepoint"})
 	default:
 		for index, track := range gui.shown {
 			if index > 0 {

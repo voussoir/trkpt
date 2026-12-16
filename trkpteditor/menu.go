@@ -38,6 +38,7 @@ const (
 	menu_restore
 	menu_lasso
 	menu_delete
+	menu_add_homepoint
 	menu_interpolate
 	menu_straighten
 	menu_use_start
@@ -138,9 +139,14 @@ func (gui *editor) context_menu() []menu_item {
 			{action: menu_use_start, label: "Use as s&tart"},
 			{action: menu_use_end, label: "Use as &end"},
 			{action: menu_isolate, label: "Is&olate segment"},
+			menu_separator,
+			{action: menu_add_homepoint, label: "Add &homepoint here"},
 		}
 	}
-	return nil
+	if _, ok := gui.selected_homepoint(); ok {
+		return []menu_item{{action: menu_delete, label: "&Delete homepoint"}}
+	}
+	return []menu_item{{action: menu_add_homepoint, label: "Add &homepoint here"}}
 }
 
 func without_mnemonic(label string) string {
