@@ -43,12 +43,19 @@ type editor struct {
 	panels  *panel_area
 
 	// The window provides these, so that tests can run without one.
-	choose_file      func()
-	save_settings    func(settings)
-	save_gpx         func(name string, tracks []device_track)
-	set_title        func(string)
-	quit             func()
-	set_menu_enabled func(menu_action, bool)
+	choose_file   func()
+	save_settings func(settings)
+	save_gpx      func(name string, tracks []device_track)
+	set_title     func(string)
+	quit          func()
+	// ask shows a question, and calls the function with the answer.
+	ask func(question prompt, answered func(prompt_answer))
+	// run_in_background runs a job away from the window. The job returns what to
+	// do afterwards, which runs between frames.
+	run_in_background func(job func() func())
+	set_menu_enabled  func(menu_action, bool)
+	// set_unsaved says whether quitting would lose anything.
+	set_unsaved      func(bool)
 	set_menu_checked func(menu_action, bool)
 	// Some platforms leave the menu's shortcuts for the program to handle.
 	handle_shortcuts bool
@@ -74,7 +81,14 @@ type editor struct {
 	edits    *edit_log
 	stroke   *stroke
 	controls editing_controls
-	// A database was opened on purpose, even if it is the same one again.
+	// What the file was like when it was last read or saved.
+	fingerprint file_fingerprint
+	is_saving   bool
+	// What to do once saving is finished.
+	after_save func()
+	// The window can close without asking.
+	can_close bool
+	// A database was opened on purpose, so unsaved changes have been dealt with.
 	is_opening bool
 
 	previous_button widget.Clickable
@@ -103,19 +117,22 @@ type wanted_times struct {
 func new_editor(view *map_view, source *loader, density *density_index, shaper *text.Shaper) *editor {
 	kit := new_ui_kit(shaper)
 	gui := &editor{
-		view:             view,
-		source:           source,
-		density:          density,
-		kit:              kit,
-		panels:           new_panel_area(kit),
-		choose_file:      func() {},
-		save_settings:    func(settings) {},
-		save_gpx:         func(string, []device_track) {},
-		set_title:        func(string) {},
-		quit:             func() {},
-		set_menu_enabled: func(menu_action, bool) {},
-		set_menu_checked: func(menu_action, bool) {},
-		location:         time.Local,
+		view:              view,
+		source:            source,
+		density:           density,
+		kit:               kit,
+		panels:            new_panel_area(kit),
+		choose_file:       func() {},
+		save_settings:     func(settings) {},
+		save_gpx:          func(string, []device_track) {},
+		set_title:         func(string) {},
+		quit:              func() {},
+		set_unsaved:       func(bool) {},
+		ask:               func(prompt, func(prompt_answer)) {},
+		run_in_background: func(job func() func()) { job()() },
+		set_menu_enabled:  func(menu_action, bool) {},
+		set_menu_checked:  func(menu_action, bool) {},
+		location:          time.Local,
 	}
 	gui.edits = new_edit_log()
 	gui.erased_tracks = new_track_layer()
@@ -158,7 +175,7 @@ func (gui *editor) reset_panels() {
 	zone_state.X, zone_state.Y = 1<<16, 1<<16
 }
 
-// open replaces the open database, and forgets any edits.
+// open replaces the open database. Call confirm_unsaved first.
 func (gui *editor) open(path string) {
 	gui.problem = ""
 	gui.wanted = nil
@@ -249,6 +266,8 @@ func (gui *editor) handle_result(result *load_result) {
 
 	was_shown := gui.times
 	is_new := is_opening || gui.current == nil || gui.current.path != result.view.path
+	was_changed := !is_new && result.view.fingerprint != gui.fingerprint
+	gui.fingerprint = result.view.fingerprint
 	gui.current = result.view
 	if is_new {
 		gui.edits = new_edit_log()
@@ -257,6 +276,15 @@ func (gui *editor) handle_result(result *load_result) {
 		gui.deselect()
 		gui.density.start(result.view.path)
 		gui.update_title()
+	} else if was_changed {
+		// Another program has written to the file. What was just read is up to
+		// date, but nothing from before is.
+		clear(gui.edits.saved)
+		gui.visits = visits_panel{alone: -1}
+		gui.density.start(result.view.path)
+		for _, change := range gui.edits.unsaved() {
+			gui.adjust_density(change)
+		}
 	}
 	gui.update_devices(result.view.device_ids)
 	if gui.wanted == nil {
@@ -417,6 +445,8 @@ func (gui *editor) layout(gtx layout.Context) layout.Dimensions {
 func (gui *editor) update_menu() {
 	gui.set_menu_enabled(menu_fit_track, len(gui.shown) > 0)
 	gui.set_menu_enabled(menu_export, len(gui.shown) > 0)
+	gui.set_menu_enabled(menu_save, gui.has_unsaved() && !gui.is_saving)
+	gui.set_unsaved(gui.has_unsaved() || gui.is_saving)
 	gui.set_menu_enabled(menu_undo, len(gui.edits.undo_steps) > 0)
 	gui.set_menu_enabled(menu_redo, len(gui.edits.redo_steps) > 0)
 	gui.set_menu_checked(menu_move, gui.view.tool == tool_move)
@@ -445,7 +475,9 @@ func (gui *editor) handle_menu(action menu_action) {
 	}
 	switch action {
 	case menu_open:
-		gui.choose_file()
+		gui.confirm_unsaved(gui.choose_file)
+	case menu_save:
+		gui.save(false, func() {})
 	case menu_undo:
 		gui.undo()
 	case menu_redo:
@@ -463,7 +495,7 @@ func (gui *editor) handle_menu(action menu_action) {
 			gui.save_gpx(suggest_gpx_name(gui.shown, gui.location), gui.shown)
 		}
 	case menu_quit:
-		gui.quit()
+		gui.request_quit()
 	case menu_zoom_in:
 		camera.step_zoom(1, camera.width/2, camera.height/2)
 	case menu_zoom_out:
@@ -596,7 +628,7 @@ func (gui *editor) layout_toolbar(gtx layout.Context) layout.Dimensions {
 	}
 	children = append(children, layout.Flexed(1, gui.layout_status))
 	if gui.current != nil {
-		add(gui.layout_undo_buttons)
+		add(gui.layout_save_buttons)
 		add_gap(ui_gap_dp)
 	}
 	add(func(gtx layout.Context) layout.Dimensions {
@@ -625,6 +657,8 @@ func (gui *editor) layout_status(gtx layout.Context) layout.Dimensions {
 	switch {
 	case gui.problem != "":
 		message, value = gui.problem, theme.problem
+	case gui.is_saving:
+		message = "Saving..."
 	case gui.source.is_loading():
 		message = "Loading..."
 	case gui.notice != "":

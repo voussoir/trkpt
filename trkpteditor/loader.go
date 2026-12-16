@@ -29,6 +29,8 @@ type loaded_view struct {
 	homepoints []homepoint
 	tracks     []device_track
 	times      time_range
+	// What the file was like just before it was read.
+	fingerprint file_fingerprint
 
 	// The area is only set for "When was I here".
 	area *area
@@ -345,13 +347,17 @@ func (source *loader) start(path string, job load_job) {
 }
 
 func (source *loader) load(ctx context.Context, path string, job load_job) (*loaded_view, error) {
+	fingerprint, err := fingerprint_file(path)
+	if err != nil {
+		return nil, fmt.Errorf("could not open %s: %w", filepath.Base(path), err)
+	}
 	connection, err := open_database(path, "ro")
 	if err != nil {
 		return nil, err
 	}
 	defer connection.Close()
 
-	view := &loaded_view{path: path}
+	view := &loaded_view{path: path, fingerprint: fingerprint}
 	read := func() error {
 		view.device_ids, err = select_device_ids(ctx, connection)
 		if err != nil {

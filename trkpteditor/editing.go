@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"image"
 	"math"
 	"path/filepath"
@@ -31,9 +32,26 @@ type editing_controls struct {
 	restore_button widget.Clickable
 	undo_button    widget.Clickable
 	redo_button    widget.Clickable
+	save_button    widget.Clickable
 	size_slider    widget.Float
 	blocker        int
 }
+
+// A prompt is a question for the user. Its message can be answered with yes or
+// no. If no is empty, the only other choice is to cancel.
+type prompt struct {
+	message string
+	yes     string
+	no      string
+}
+
+type prompt_answer int
+
+const (
+	answer_cancel prompt_answer = iota
+	answer_yes
+	answer_no
+)
 
 func (gui *editor) set_tool(tool map_tool) {
 	gui.view.end_stroke(false)
@@ -137,6 +155,152 @@ func (gui *editor) update_title() {
 	gui.set_title(title + " - " + program_name)
 }
 
+// save writes the unsaved changes in the background. The function is called
+// afterwards, unless something went wrong.
+func (gui *editor) save(skip_conflicts bool, afterwards func()) {
+	gui.view.end_stroke(false)
+	if gui.is_saving || gui.current == nil {
+		return
+	}
+	if !gui.has_unsaved() {
+		afterwards()
+		return
+	}
+	gui.problem = ""
+	gui.notice = ""
+	gui.is_saving = true
+	path := gui.current.path
+	changes := gui.edits.unsaved()
+	gui.run_in_background(func() func() {
+		result := save_changes(path, changes, skip_conflicts)
+		return func() { gui.finish_save(result, len(changes), afterwards) }
+	})
+}
+
+func (gui *editor) finish_save(result save_result, total int, afterwards func()) {
+	gui.is_saving = false
+	waiting := gui.after_save
+	gui.after_save = nil
+	if result.err != nil {
+		gui.problem = result.err.Error()
+		return
+	}
+
+	if len(result.conflicts) > 0 && len(result.written) == 0 && result.fingerprint == (file_fingerprint{}) {
+		// Nothing has been written.
+		remaining := total - len(result.conflicts)
+		if remaining == 0 {
+			gui.problem = fmt.Sprintf(
+				"Nothing was saved, because %s changed in the database since you opened it.",
+				were_changed(len(result.conflicts)),
+			)
+			return
+		}
+		gui.ask(prompt{
+			message: fmt.Sprintf(
+				"%s changed in the database since you opened it, so edits to them can't be saved. "+
+					"Do you want to save the other %s?",
+				were_changed(len(result.conflicts)), format_changes(remaining),
+			),
+			yes: "Save the others",
+		}, func(answer prompt_answer) {
+			if answer == answer_yes {
+				gui.save(true, afterwards)
+			}
+		})
+		return
+	}
+
+	// If the counts are still being read, some are from before saving and some
+	// are from after, so begin again.
+	if gui.density.snapshot().loading {
+		gui.density.start(gui.current.path)
+	}
+	gui.edits.mark_saved(result.written)
+	gui.edits.forget(result.conflicts)
+	gui.fingerprint = result.fingerprint
+	if len(result.conflicts) > 0 {
+		gui.reload()
+	}
+	if gui.density.snapshot().loading {
+		for _, change := range gui.edits.unsaved() {
+			gui.adjust_density(change)
+		}
+	}
+	gui.count_visits()
+	gui.refresh_shown()
+	gui.update_title()
+	gui.notice = "Saved " + format_changes(len(result.written))
+	afterwards()
+	if waiting != nil {
+		waiting()
+	}
+}
+
+func (gui *editor) adjust_density(change point_change) {
+	direction := int32(1)
+	if change.deleted {
+		direction = -1
+	}
+	gui.density.adjust([]trkpt{change.point}, direction)
+}
+
+// reload reads what is showing again, for when it's out of date.
+func (gui *editor) reload() {
+	gui.visits = visits_panel{alone: -1}
+	gui.wanted = &wanted_times{times: gui.times}
+}
+
+func format_changes(count int) string {
+	if count == 1 {
+		return "1 change"
+	}
+	return format_count(count) + " changes"
+}
+
+func were_changed(count int) string {
+	if count == 1 {
+		return "1 point was"
+	}
+	return format_count(count) + " points were"
+}
+
+// confirm_unsaved asks about unsaved changes before doing something that would
+// lose them. If the user cancels, nothing else happens.
+func (gui *editor) confirm_unsaved(proceed func()) {
+	if gui.is_saving {
+		gui.after_save = func() { gui.confirm_unsaved(proceed) }
+		return
+	}
+	if !gui.has_unsaved() {
+		proceed()
+		return
+	}
+	gui.ask(prompt{
+		message: fmt.Sprintf(
+			"There are %s to %s that haven't been saved. Do you want to save them?",
+			format_changes(gui.edits.unsaved_count()), filepath.Base(gui.current.path),
+		),
+		yes: "Save",
+		no:  "Don't save",
+	}, func(answer prompt_answer) {
+		switch answer {
+		case answer_yes:
+			gui.save(false, proceed)
+		case answer_no:
+			proceed()
+		}
+	})
+}
+
+// request_quit closes the window, after asking about unsaved changes.
+func (gui *editor) request_quit() {
+	gui.confirm_unsaved(func() {
+		gui.can_close = true
+		gui.quit()
+	})
+}
+
 // is_typing is whether letters should go to a text field instead of choosing
 // tools.
 func (gui *editor) is_typing(gtx layout.Context) bool {
@@ -215,6 +379,9 @@ func (gui *editor) handle_editing(gtx layout.Context) {
 	for controls.redo_button.Clicked(gtx) {
 		gui.redo()
 	}
+	for controls.save_button.Clicked(gtx) {
+		gui.save(false, func() {})
+	}
 }
 
 func (gui *editor) layout_tool_buttons(gtx layout.Context) layout.Dimensions {
@@ -232,17 +399,22 @@ func (gui *editor) layout_tool_buttons(gtx layout.Context) layout.Dimensions {
 	)
 }
 
-func (gui *editor) layout_undo_buttons(gtx layout.Context) layout.Dimensions {
+func (gui *editor) layout_save_buttons(gtx layout.Context) layout.Dimensions {
 	controls := &gui.controls
 	button := func(clickable *widget.Clickable, look button_look) layout.FlexChild {
 		return layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return gui.kit.button(gtx, clickable, look)
 		})
 	}
+	label := "Save"
+	if count := gui.edits.unsaved_count(); count > 0 {
+		label = "Save " + format_changes(count)
+	}
 	return layout.Flex{Alignment: layout.Middle}.Layout(
 		gtx,
 		button(&controls.undo_button, button_look{icon: "undo", is_disabled: len(gui.edits.undo_steps) == 0}),
 		button(&controls.redo_button, button_look{icon: "redo", is_disabled: len(gui.edits.redo_steps) == 0}),
+		button(&controls.save_button, button_look{icon: "save", label: label, is_disabled: !gui.has_unsaved() || gui.is_saving}),
 	)
 }
 

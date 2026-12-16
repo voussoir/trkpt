@@ -1,4 +1,5 @@
 #import <AppKit/AppKit.h>
+#import <objc/runtime.h>
 
 #include "_cgo_export.h"
 
@@ -70,4 +71,53 @@ void trkpteditor_menu_set_checked(int action, int checked) {
 	for_each_item(action, ^(NSMenuItem *item) {
 		item.state = checked ? NSControlStateValueOn : NSControlStateValueOff;
 	});
+}
+
+static BOOL has_unsaved;
+static int quit_action;
+
+void trkpteditor_set_unsaved(int unsaved) {
+	has_unsaved = unsaved != 0;
+}
+
+static NSApplicationTerminateReply should_terminate(id self, SEL command, NSApplication *sender) {
+	if (!has_unsaved) {
+		return NSTerminateNow;
+	}
+	// Ask first. The program closes itself afterwards.
+	trkpteditor_menu_chosen(quit_action);
+	return NSTerminateCancel;
+}
+
+// This covers the Quit menu, quitting from the Dock, and logging out.
+void trkpteditor_watch_quit(int action) {
+	quit_action = action;
+	id<NSApplicationDelegate> delegate = NSApp.delegate;
+	class_addMethod([delegate class], @selector(applicationShouldTerminate:), (IMP)should_terminate, "Q@:@");
+	// NSApplication only looks for the method when the delegate is set.
+	NSApp.delegate = nil;
+	NSApp.delegate = delegate;
+}
+
+void trkpteditor_ask(CFTypeRef view_ref, const char *message, const char *yes, const char *no) {
+	NSView *view = (__bridge NSView *)view_ref;
+	NSAlert *alert = [[NSAlert alloc] init];
+	alert.alertStyle = NSAlertStyleWarning;
+	alert.messageText = @(message);
+	[alert addButtonWithTitle:@(yes)];
+	[alert addButtonWithTitle:@"Cancel"].keyEquivalent = @"\033";
+	BOOL has_no = strlen(no) > 0;
+	if (has_no) {
+		[alert addButtonWithTitle:@(no)];
+	}
+	[alert beginSheetModalForWindow:view.window completionHandler:^(NSModalResponse response) {
+		// These match prompt_answer.
+		int answer = 0;
+		if (response == NSAlertFirstButtonReturn) {
+			answer = 1;
+		} else if (response == NSAlertThirdButtonReturn) {
+			answer = 2;
+		}
+		trkpteditor_answered(answer);
+	}];
 }

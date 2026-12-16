@@ -72,9 +72,17 @@ func run(path string) error {
 	gui.set_title = menu_bar.set_title
 	gui.set_menu_enabled = menu_bar.set_enabled
 	gui.set_menu_checked = menu_bar.set_checked
+	gui.set_unsaved = menu_bar.set_unsaved
 	gui.handle_shortcuts = !menus_handle_shortcuts
 
 	dialogs := new_file_dialogs(window)
+	gui.ask = func(question prompt, answered func(prompt_answer)) {
+		dialogs.show(func() func() {
+			answer := menu_bar.ask(question)
+			return func() { answered(answer) }
+		})
+	}
+	gui.run_in_background = dialogs.run
 	gui.choose_file = func() { dialogs.open(gui.open) }
 	gui.save_gpx = func(name string, tracks []device_track) {
 		dialogs.save(name, func(file io.WriteCloser, path string) error {
@@ -100,6 +108,11 @@ func run(path string) error {
 			gtx := app.NewContext(&operations, event)
 			gui.layout(gtx)
 			event.Frame(gtx.Ops)
+		case *app.ClosingEvent:
+			if !gui.can_close && (gui.has_unsaved() || gui.is_saving) {
+				event.Abort()
+				gui.request_quit()
+			}
 		case app.DestroyEvent:
 			return event.Err
 		}
@@ -131,9 +144,19 @@ func (dialogs *file_dialogs) show(dialog func() func()) {
 	if !dialogs.is_open.CompareAndSwap(false, true) {
 		return
 	}
+	dialogs.run(func() func() {
+		result := dialog()
+		// This comes first, because the result might open another dialog.
+		dialogs.is_open.Store(false)
+		return result
+	})
+}
+
+// run does a job in the background. The job returns what to do afterwards, or
+// nil if there isn't anything.
+func (dialogs *file_dialogs) run(job func() func()) {
 	go func() {
-		defer dialogs.is_open.Store(false)
-		if result := dialog(); result != nil {
+		if result := job(); result != nil {
 			dialogs.results <- result
 			dialogs.window.Invalidate()
 		}
@@ -142,10 +165,13 @@ func (dialogs *file_dialogs) show(dialog func() func()) {
 
 // finish must be called for every frame.
 func (dialogs *file_dialogs) finish() {
-	select {
-	case result := <-dialogs.results:
-		result()
-	default:
+	for {
+		select {
+		case result := <-dialogs.results:
+			result()
+		default:
+			return
+		}
 	}
 }
 

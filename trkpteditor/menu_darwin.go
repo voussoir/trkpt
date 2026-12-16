@@ -4,6 +4,7 @@ package main
 #cgo CFLAGS: -fobjc-arc
 #cgo LDFLAGS: -framework AppKit
 
+#include <CoreFoundation/CoreFoundation.h>
 #include <stdlib.h>
 
 void trkpteditor_menu_add(const char *title);
@@ -11,6 +12,9 @@ void trkpteditor_menu_add_item(const char *label, const char *shortcut, int acti
 void trkpteditor_menu_add_separator(void);
 void trkpteditor_menu_set_enabled(int action, int enabled);
 void trkpteditor_menu_set_checked(int action, int checked);
+void trkpteditor_watch_quit(int action);
+void trkpteditor_set_unsaved(int unsaved);
+void trkpteditor_ask(CFTypeRef view, const char *message, const char *yes, const char *no);
 */
 import "C"
 
@@ -31,10 +35,15 @@ const (
 // There is only one menu bar for the whole program on a Mac.
 var mac_menu_queue *menu_queue
 
+// The answer to the question that is showing. There is only ever one.
+var mac_answers = make(chan prompt_answer, 1)
+
 type native_menu struct {
 	menu_queue
 	window    *app.Window
 	installed bool
+	unsaved   bool
+	view      uintptr
 	enabled   map[menu_action]bool
 	checked   map[menu_action]bool
 }
@@ -54,8 +63,10 @@ func (bar *native_menu) handle_event(received event.Event) {
 		return
 	}
 	bar.installed = true
+	bar.view = view.View
 	mac_menu_queue = &bar.menu_queue
 	bar.window.Run(func() {
+		C.trkpteditor_watch_quit(C.int(menu_quit))
 		for _, contents := range application_menus(menus_include_quit) {
 			with_c_string(without_mnemonic(contents.title), func(title *C.char) {
 				C.trkpteditor_menu_add(title)
@@ -95,6 +106,36 @@ func (bar *native_menu) set_checked(action menu_action, checked bool) {
 	}
 	bar.checked[action] = checked
 	bar.window.Run(func() { C.trkpteditor_menu_set_checked(C.int(action), c_bool(checked)) })
+}
+
+// set_unsaved is needed because quitting a Mac program doesn't close its windows
+// first, so Gio doesn't report it.
+func (bar *native_menu) set_unsaved(unsaved bool) {
+	if !bar.installed || bar.unsaved == unsaved {
+		return
+	}
+	bar.unsaved = unsaved
+	bar.window.Run(func() { C.trkpteditor_set_unsaved(c_bool(unsaved)) })
+}
+
+// ask waits for the answer, so it must not be called from the goroutine that
+// draws the window.
+func (bar *native_menu) ask(question prompt) prompt_answer {
+	bar.window.Run(func() {
+		with_c_string(question.message, func(message *C.char) {
+			with_c_string(question.yes, func(yes *C.char) {
+				with_c_string(question.no, func(no *C.char) {
+					C.trkpteditor_ask(C.CFTypeRef(bar.view), message, yes, no)
+				})
+			})
+		})
+	})
+	return <-mac_answers
+}
+
+//export trkpteditor_answered
+func trkpteditor_answered(answer C.int) {
+	mac_answers <- prompt_answer(answer)
 }
 
 func c_bool(value bool) C.int {

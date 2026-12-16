@@ -25,6 +25,12 @@ const (
 	wm_syskeydown = 0x0104
 	wm_syskeyup   = 0x0105
 	vk_f10        = 0x79
+
+	mb_yesnocancel = 0x0003
+	mb_yesno       = 0x0004
+	mb_iconwarning = 0x0030
+	id_yes         = 6
+	id_no          = 7
 )
 
 var (
@@ -36,6 +42,7 @@ var (
 	create_popup_menu   = user32.NewProc("CreatePopupMenu")
 	def_window_proc     = user32.NewProc("DefWindowProcW")
 	enable_menu_item    = user32.NewProc("EnableMenuItem")
+	message_box         = user32.NewProc("MessageBoxW")
 	set_menu            = user32.NewProc("SetMenu")
 	set_window_long_ptr = user32.NewProc("SetWindowLongPtrW")
 	set_window_text     = user32.NewProc("SetWindowTextW")
@@ -164,6 +171,35 @@ func (bar *native_menu) set_title(title string) {
 		return
 	}
 	bar.window.Run(func() { set_window_text.Call(bar.hwnd, uintptr(unsafe.Pointer(text))) })
+}
+
+// set_unsaved isn't needed on Windows, where Gio reports every way of closing the
+// window.
+func (bar *native_menu) set_unsaved(bool) {}
+
+// ask waits for the answer, so it must not be called from the goroutine that
+// draws the window. Windows chooses the words on the buttons, which are Yes, No
+// and Cancel.
+func (bar *native_menu) ask(question prompt) prompt_answer {
+	text, err := windows.UTF16PtrFromString(question.message)
+	if err != nil {
+		return answer_cancel
+	}
+	caption, _ := windows.UTF16PtrFromString(program_name)
+	flags := uintptr(mb_yesno | mb_iconwarning)
+	if question.no != "" {
+		flags = mb_yesnocancel | mb_iconwarning
+	}
+	result, _, _ := message_box.Call(
+		bar.hwnd, uintptr(unsafe.Pointer(text)), uintptr(unsafe.Pointer(caption)), flags,
+	)
+	switch {
+	case result == id_yes:
+		return answer_yes
+	case result == id_no && question.no != "":
+		return answer_no
+	}
+	return answer_cancel
 }
 
 func menu_wndproc(hwnd uintptr, message uintptr, wparam uintptr, lparam uintptr) uintptr {

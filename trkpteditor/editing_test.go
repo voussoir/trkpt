@@ -2,7 +2,10 @@ package main
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -54,6 +57,24 @@ func read_rows(t *testing.T, path string) []saved_row {
 		found = append(found, row)
 	}
 	return found
+}
+
+func deleted_rows(t *testing.T, path string) []string {
+	t.Helper()
+	var deleted []string
+	for _, row := range read_rows(t, path) {
+		if row.deleted != 0 {
+			deleted = append(deleted, row.device_id+" "+row.time)
+		}
+	}
+	return deleted
+}
+
+func expect_deleted(t *testing.T, path string, want ...string) {
+	t.Helper()
+	if got := deleted_rows(t, path); !reflect.DeepEqual(got, want) {
+		t.Errorf("the database has %v deleted, want %v", got, want)
+	}
 }
 
 func change_database(t *testing.T, path string, query string, arguments ...any) {
@@ -207,6 +228,8 @@ func TestRestoringPointsThatWereErasedBefore(t *testing.T) {
 	tester.frame()
 	tester.drag(tester.on_map(40.0002, 10), tester.on_map(40.0002, 10.00001))
 	expect_shown(t, gui, 1, 2)
+	gui.save(false, func() {})
+	expect_deleted(t, path, "phone 1 08:56", "phone 1 09:00", "phone 1 09:08", "phone 5 12:00")
 }
 
 func TestEscapeCancelsAStroke(t *testing.T) {
@@ -321,15 +344,323 @@ func TestEditsSurviveChangingTheView(t *testing.T) {
 	expect_shown(t, gui, 4, 0)
 }
 
-func TestOpeningADatabaseForgetsTheEdits(t *testing.T) {
+func TestSaving(t *testing.T) {
+	tester := erasing_tester(t)
+	gui := tester.gui
+	path := gui.current.path
+	tester.drag(tester.on_map(40.0003, 10), tester.on_map(40.00007, 9.99999))
+	gui.save(false, func() {})
+	if gui.problem != "" || gui.has_unsaved() || gui.notice != "Saved 2 changes" {
+		t.Fatalf("the problem is %q, and the notice is %q", gui.problem, gui.notice)
+	}
+	expect_deleted(t, path, "phone 1 09:00", "phone 1 09:04")
+	if _, err := os.Stat(path + "-journal"); err == nil {
+		t.Error("a journal was left behind")
+	}
+
+	// Undoing after saving is another change to save.
+	gui.undo()
+	expect_shown(t, gui, 3, 2)
+	if gui.edits.unsaved_count() != 2 {
+		t.Errorf("there are %d changes, want 2", gui.edits.unsaved_count())
+	}
+	gui.save(false, func() {})
+	expect_deleted(t, path)
+
+	// Nothing else was touched, and the R-tree still matches.
+	connection, err := open_database(path, "ro")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer connection.Close()
+	var check, count int
+	var integrity string
+	if err := connection.QueryRow("PRAGMA integrity_check").Scan(&integrity); err != nil || integrity != "ok" {
+		t.Errorf("the integrity check says %q, %v", integrity, err)
+	}
+	err = connection.QueryRow(`
+		SELECT count(*), sum(lat BETWEEN min_lat AND max_lat AND lon BETWEEN min_lon AND max_lon)
+		FROM trkpt JOIN trkpt_rtree ON trkpt.id = trkpt_rtree.id
+	`).Scan(&count, &check)
+	if err != nil || count != 8 || check != 8 {
+		t.Errorf("%d of %d points match the R-tree, %v", check, count, err)
+	}
+}
+
+func TestSavedPointsStaySavedAfterReloading(t *testing.T) {
+	tester := erasing_tester(t)
+	gui := tester.gui
+	tester.drag(tester.on_map(40.0003, 10), tester.on_map(40.00007, 9.99999))
+	gui.save(false, func() {})
+	gui.show_day(day{2026, time.December, 1})
+	tester.wait(t)
+	expect_shown(t, gui, 2, 0)
+	if gui.has_unsaved() {
+		t.Error("the saved points have changes again")
+	}
+	gui.undo()
+	expect_shown(t, gui, 4, 0)
+}
+
+func TestSavingAfterAMerge(t *testing.T) {
+	tester := erasing_tester(t)
+	gui := tester.gui
+	path := gui.current.path
+	tester.drag(tester.on_map(40.0002, 10), tester.on_map(40.0002, 10))
+	// Another program adds points, which doesn't affect this edit.
+	change_database(t, path,
+		"INSERT INTO trkpt(device_id, time, lat, lon, accuracy) VALUES('new phone', ?, 1, 2, 5)", december(6, 0, 0).UnixMilli(),
+	)
+	gui.save(false, func() {})
+	if gui.problem != "" {
+		t.Fatal(gui.problem)
+	}
+	expect_deleted(t, path, "phone 1 09:04")
+	if count := len(read_rows(t, path)); count != 9 {
+		t.Errorf("there are %d points, want 9", count)
+	}
+}
+
+func TestPointsThatChangedAreNotOverwritten(t *testing.T) {
+	for _, change := range []string{
+		"UPDATE trkpt SET lat = 40.00011 WHERE time = ?",
+		"DELETE FROM trkpt WHERE time = ?",
+		"UPDATE trkpt SET device_id = 'other' WHERE time = ?",
+	} {
+		tester := erasing_tester(t)
+		gui := tester.gui
+		path := gui.current.path
+		tester.drag(tester.on_map(40.0003, 10), tester.on_map(40.00007, 9.99999))
+		change_database(t, path, change, december(1, 9, 0).UnixMilli())
+
+		var question prompt
+		var answer func(prompt_answer)
+		gui.ask = func(asked prompt, answered func(prompt_answer)) { question, answer = asked, answered }
+		gui.save(false, func() {})
+		expect_deleted(t, path)
+		if !strings.Contains(question.message, "1 point was changed") || !strings.Contains(question.message, "save the other 1 change?") {
+			t.Errorf("the question is %q", question.message)
+		}
+
+		answer(answer_cancel)
+		expect_deleted(t, path)
+		if gui.edits.unsaved_count() != 2 {
+			t.Errorf("cancelling left %d changes, want 2", gui.edits.unsaved_count())
+		}
+		answer(answer_yes)
+		tester.wait(t)
+		expect_deleted(t, path, "phone 1 09:04")
+		if gui.has_unsaved() {
+			t.Error("there are still unsaved changes")
+		}
+	}
+}
+
+func TestTheSameChangeByAnotherProgramIsFine(t *testing.T) {
 	tester := erasing_tester(t)
 	gui := tester.gui
 	tester.drag(tester.on_map(40.0002, 10), tester.on_map(40.0002, 10))
+	change_database(t, gui.current.path, "UPDATE trkpt SET deleted = 1 WHERE time = ?", december(1, 9, 4).UnixMilli())
+	gui.save(false, func() {})
+	if gui.problem != "" || gui.has_unsaved() {
+		t.Errorf("the problem is %q", gui.problem)
+	}
+	expect_deleted(t, gui.current.path, "phone 1 09:04")
+}
+
+func TestFailedSavesKeepTheEdits(t *testing.T) {
+	break_database := map[string]func(t *testing.T, path string){
+		"journal": func(t *testing.T, path string) {
+			if err := os.WriteFile(path+"-journal", []byte("unfinished"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"read-only": func(t *testing.T, path string) {
+			if err := os.Chmod(path, 0o444); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"missing": func(t *testing.T, path string) {
+			if err := os.Rename(path, path+".moved"); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"older schema": func(t *testing.T, path string) {
+			change_database(t, path, "PRAGMA user_version = 2")
+		},
+	}
+	for name, break_it := range break_database {
+		tester := erasing_tester(t)
+		gui := tester.gui
+		tester.drag(tester.on_map(40.0002, 10), tester.on_map(40.0002, 10))
+		break_it(t, gui.current.path)
+		finished := false
+		gui.save(false, func() { finished = true })
+		if gui.problem == "" || finished || gui.edits.unsaved_count() != 1 || gui.is_saving {
+			t.Errorf("%s: the problem is %q, with %d changes left", name, gui.problem, gui.edits.unsaved_count())
+		}
+	}
+}
+
+func TestALockedDatabaseIsReported(t *testing.T) {
+	tester := erasing_tester(t)
+	gui := tester.gui
+	tester.drag(tester.on_map(40.0002, 10), tester.on_map(40.0002, 10))
+	other, err := open_database(gui.current.path, "rw")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	other.SetMaxOpenConns(1)
+	must_exec(t, other, "BEGIN EXCLUSIVE")
+	gui.save(false, func() {})
+	if !strings.Contains(gui.problem, "could not save trkpt_test.db") || !gui.has_unsaved() {
+		t.Errorf("the problem is %q", gui.problem)
+	}
+	must_exec(t, other, "ROLLBACK")
+	gui.save(false, func() {})
+	expect_deleted(t, gui.current.path, "phone 1 09:04")
+}
+
+func TestEditingWhileSaving(t *testing.T) {
+	tester := erasing_tester(t)
+	gui := tester.gui
+	path := gui.current.path
+	var finish func()
+	gui.run_in_background = func(job func() func()) { finish = job() }
+	tester.drag(tester.on_map(40.0003, 10), tester.on_map(40.00007, 9.99999))
+	gui.save(false, func() {})
+	if !gui.is_saving {
+		t.Fatal("not saving")
+	}
+	// Change both of the points' minds, and erase another one.
+	gui.undo()
+	tester.drag(tester.on_map(40.0001, 10.0001), tester.on_map(40.0001, 10.0001))
+	finish()
+	expect_deleted(t, path, "phone 1 09:00", "phone 1 09:04")
+	expect_shown(t, gui, 2, 2)
+	if gui.edits.unsaved_count() != 3 {
+		t.Errorf("there are %d changes, want 3", gui.edits.unsaved_count())
+	}
+
+	gui.run_in_background = func(job func() func()) { job()() }
+	gui.save(false, func() {})
+	expect_deleted(t, path, "phone 5 12:00")
+}
+
+func TestQuittingAsksAboutUnsavedChanges(t *testing.T) {
+	for _, example := range []struct {
+		answer  prompt_answer
+		quits   int
+		deleted []string
+	}{
+		{answer_cancel, 0, nil},
+		{answer_no, 1, nil},
+		{answer_yes, 1, []string{"phone 1 09:04"}},
+	} {
+		tester := erasing_tester(t)
+		gui := tester.gui
+		path := gui.current.path
+		tester.drag(tester.on_map(40.0002, 10), tester.on_map(40.0002, 10))
+		asked := 0
+		gui.ask = func(question prompt, answered func(prompt_answer)) {
+			asked++
+			answered(example.answer)
+		}
+		gui.handle_menu(menu_quit)
+		if asked != 1 || tester.quits != example.quits || gui.can_close != (example.quits > 0) {
+			t.Errorf("answer %d: asked %d times and quit %d times", example.answer, asked, tester.quits)
+		}
+		expect_deleted(t, path, example.deleted...)
+	}
+
+	tester := here_tester(t)
+	tester.gui.ask = func(prompt, func(prompt_answer)) { t.Error("asked with nothing to save") }
+	tester.gui.handle_menu(menu_quit)
+	if tester.quits != 1 {
+		t.Error("did not quit")
+	}
+}
+
+func TestQuittingWaitsForSaving(t *testing.T) {
+	tester := erasing_tester(t)
+	gui := tester.gui
+	var finish func()
+	gui.run_in_background = func(job func() func()) { finish = job() }
+	tester.drag(tester.on_map(40.0002, 10), tester.on_map(40.0002, 10))
+	gui.save(false, func() {})
+	gui.request_quit()
+	if tester.quits != 0 {
+		t.Fatal("quit before saving finished")
+	}
+	finish()
+	if tester.quits != 1 {
+		t.Error("did not quit after saving")
+	}
+}
+
+func TestOpeningAnotherDatabaseForgetsTheEdits(t *testing.T) {
+	tester := erasing_tester(t)
+	gui := tester.gui
+	first := gui.current.path
+	tester.drag(tester.on_map(40.0002, 10), tester.on_map(40.0002, 10))
+	gui.ask = func(question prompt, answered func(prompt_answer)) { answered(answer_no) }
+	gui.handle_menu(menu_open)
+	if tester.choices != 1 || !gui.has_unsaved() {
+		t.Error("the edits were forgotten before another database was chosen")
+	}
 	// The same file again, as a way to start over.
-	gui.open(gui.current.path)
+	gui.open(first)
 	tester.wait(t)
 	if gui.has_unsaved() || len(gui.edits.undo_steps) != 0 {
 		t.Error("the edits are still there")
+	}
+	expect_deleted(t, first)
+}
+
+func TestSavingManyPointsIsFast(t *testing.T) {
+	path := create_test_database(t, "trkpt_test.db", "3")
+	change_database(t, path, `
+		WITH RECURSIVE numbers(n) AS (SELECT 0 UNION ALL SELECT n + 1 FROM numbers WHERE n + 1 < 20000)
+		INSERT INTO trkpt(device_id, time, lat, lon, accuracy) SELECT 'phone', n * 1000, 10, 20, 5 FROM numbers
+	`)
+	connection, err := open_database(path, "ro")
+	if err != nil {
+		t.Fatal(err)
+	}
+	points, err := select_trkpts_between(t.Context(), connection, "phone", 0, 1<<40, default_max_accuracy)
+	connection.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	log := new_edit_log()
+	log.add(edit_step{points: points, deleted: true})
+	began := time.Now()
+	result := save_changes(path, log.unsaved(), false)
+	if result.err != nil || len(result.written) != 20000 {
+		t.Fatalf("wrote %d points, %v", len(result.written), result.err)
+	}
+	if taken := time.Since(began); taken > 20*time.Second {
+		t.Errorf("saving 20,000 points took %v", taken)
+	}
+	if count := len(deleted_rows(t, path)); count != 20000 {
+		t.Errorf("%d points are deleted", count)
+	}
+}
+
+func TestFingerprints(t *testing.T) {
+	path := visited_database(t)
+	first, err := fingerprint_file(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	change_database(t, path, "UPDATE trkpt SET deleted = 1 WHERE id = 1")
+	second, err := fingerprint_file(path)
+	if err != nil || first.change_counter == second.change_counter {
+		t.Errorf("the counter went from %d to %d, %v", first.change_counter, second.change_counter, err)
+	}
+	if _, err := fingerprint_file(filepath.Join(t.TempDir(), "missing")); err == nil {
+		t.Error("a missing file has a fingerprint")
 	}
 }
 

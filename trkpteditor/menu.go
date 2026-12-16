@@ -31,6 +31,7 @@ const (
 	menu_export
 	menu_dark_mode
 	menu_reset_panels
+	menu_save
 	menu_undo
 	menu_redo
 	menu_move
@@ -75,6 +76,7 @@ type menu struct {
 func application_menus(include_quit bool) []menu {
 	file := menu{title: "&File", items: []menu_item{
 		{action: menu_open, label: "&Open...", shortcut: "O"},
+		{action: menu_save, label: "&Save", shortcut: "S"},
 		{action: menu_export, label: "&Export to GPX...", shortcut: "E"},
 	}}
 	if include_quit {

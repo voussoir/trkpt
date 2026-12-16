@@ -3,6 +3,8 @@
 package main
 
 import (
+	"log"
+
 	"gioui.org/app"
 	"gioui.org/io/event"
 )
@@ -27,6 +29,14 @@ func (bar *native_menu) handle_event(event.Event) {}
 func (bar *native_menu) set_enabled(menu_action, bool) {}
 
 func (bar *native_menu) set_checked(menu_action, bool) {}
+
+func (bar *native_menu) set_unsaved(bool) {}
+
+// ask cancels, because there is nothing to ask with here.
+func (bar *native_menu) ask(question prompt) prompt_answer {
+	log.Print(question.message)
+	return answer_cancel
+}
 
 func (bar *native_menu) set_title(title string) {
 	bar.window.Option(app.Title(title))

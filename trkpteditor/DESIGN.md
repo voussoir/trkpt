@@ -1,7 +1,7 @@
 trkpteditor design
 ==================
 
-Status: milestones 1 and 2 are done. See [Milestones](#milestones).
+Status: milestones 1 to 3 are done. See [Milestones](#milestones).
 
 trkpteditor is a desktop viewer and editor for trkpt databases. It shows recorded tracks on a map, lets you choose what to view by time or by place, and lets you edit trackpoints and homepoints. It can also export what you're viewing to GPX.
 
@@ -33,8 +33,8 @@ Not included: importing GPX, recording, merging databases, upgrading database sc
 
 ## Layout
 
-- **Menu bar:** **File** contains Open, Save, Export to GPX and Quit. On a Mac, Quit is in the menu named after the program. **Edit** contains Undo and Redo. **View** shows or hides each panel and switches between light and dark. It also has Zoom in, Zoom out and Fit track.
-- **Toolbar:** previous and next day, When was I here, a description of what's showing, and a field for going to coordinates. Later, also the editing tools, brush size, and the number of unsaved edits.
+- **Menu bar:** **File** contains Open, Save, Export to GPX and Quit. On a Mac, Quit is in the menu named after the program. **Edit** contains Undo, Redo and the tools. **View** shows or hides each panel and switches between light and dark. It also has Zoom in, Zoom out and Fit track.
+- **Toolbar:** previous and next day, When was I here, a description of what's showing, and a field for going to coordinates. It also has the tools, Undo, Redo, and Save with the number of unsaved changes. The size of the brush is shown over the map.
 - **Center:** the map.
 - **Panels:** Devices, Days, Visits, Homepoints and Details.
 - **Bottom:** the timeline, with typed start and end times. It can be collapsed, but it doesn't float.
@@ -94,7 +94,7 @@ The **Visits** panel then divides those points into separate visits, showing eac
 - **Show whole trip** extends a visit in both directions until it reaches a gap over 5 minutes, like trkpt's `expand_to_trkseg_bounds`.
 - Narrowing the time range also narrows the list of visits.
 
-A visit is a run of one device's points inside the area, with no gap over 5 minutes. This is trkpt's `STOP_OVER_THRESHOLD`.
+A visit is a run of one device's points inside the area, with no gap over 5 minutes. This is trkpt's `STOP_OVER_THRESHOLD`. Erased points still count towards this, so erasing the middle of a long stay doesn't split it into two visits. A visit that is completely erased is only listed while the restore brush is in use.
 
 The area is outlined and stays fixed while you pan. It only changes when you press **When was I here** again.
 
@@ -131,7 +131,7 @@ Changing what's shown never discards unsaved edits.
 | Use as start / end | Set the start or end time to the selected point's |
 | Isolate segment | Show only the segment containing the selected point |
 
-**Brush.** It's a circle sized in screen pixels, with its size also shown in meters. Points are tested against the whole path between mouse positions, so fast strokes don't skip any. Affected points turn hollow during the stroke, and each stroke is one undo step.
+**Brush.** It's a circle sized in screen pixels, with its size also shown in meters. Points are tested against the whole path between mouse positions, so fast strokes don't skip any. Affected points turn hollow during the stroke, and each stroke is one undo step. Escape cancels a stroke. `[` and `]` change the size of the brush, and `M`, `E` and `R` choose moving the map, the eraser and the restore brush.
 
 **What can be edited.** A point is affected only if its device is visible and unlocked, it's inside the time range and ticked visits, and it passes the accuracy filter.
 
@@ -225,17 +225,19 @@ This relies on erasing never removing rows, so the editor won't offer to purge d
 
 ## Saving
 
-1. Check that the file hasn't changed since it was loaded, using its size, modified time and SQLite's internal change counter.
-2. In one transaction, apply each edit only if its point or homepoint still has the values that were loaded.
-3. If anything doesn't match, roll back everything and keep the edits in memory.
+1. Start a transaction that stops other programs from writing.
+2. Apply each edit only if its point still has the same ID, device, time, position and deleted state as when it was loaded.
+3. If every edit could be applied, commit. Otherwise, roll back everything and keep the edits in memory.
 
-If the file did change, such as after a merge, the editor offers to reload it and reapply your edits. Any that no longer match are listed, not forced.
+This means a file that changed in the meantime, such as after a merge, can still be saved to, as long as the edited points are the same. If some of them aren't, the editor says how many and offers to save the others.
+
+The file's size, modified time and SQLite's internal change counter are used to notice when another program has changed it, so that nothing out of date is shown.
 
 **Other safeguards:**
 
 - The file is opened only while loading or saving, so other programs can use it in between.
-- The editor warns if it finds a `-journal` file, which suggests an unfinished write.
-- Closing with unsaved edits asks first.
+- Saving is refused if there is a `-journal` file, which suggests that another program is writing.
+- Closing the window, quitting, or opening another database with unsaved edits asks first. Quitting a Mac program doesn't close its windows first, so `menu_darwin.m` handles that separately.
 - Undo still works after saving. Undoing a saved edit counts as a new unsaved edit.
 
 **No automatic backups.** The program never copies the database. Erased points can be brought back at any time with the restore brush, but these saved changes can only be reversed with Undo, until the program is closed:
@@ -264,6 +266,6 @@ A crash loses unsaved edits. A crash during a save doesn't leave it half done, b
 
 1. **Foundation (done).** Confirm that the SQLite driver can read the R-tree and run the triggers, show the map, and convert the icons.
 2. **Viewer (done).** Docked and floating panels, devices, days, time range, When was I here, visits, homepoints, details and GPX export. Never writes to the database.
-3. **Eraser and saving.** Eraser, restore brush, undo and Save.
+3. **Eraser and saving (done).** Eraser, restore brush, undo and Save.
 4. **Remaining editing.** Homepoint editing, select, drag, lasso, interpolate, straighten and isolate.
 5. **Later ideas.** Automatic cloud detection, removing old points inside homepoints, a heatmap for very large ranges, and crash recovery.
