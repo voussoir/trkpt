@@ -245,7 +245,7 @@ func TestEscapeCancelsAStroke(t *testing.T) {
 		t.Error("cancelling the stroke also changed the tool")
 	}
 	tester.press_key(key.NameEscape)
-	if tester.gui.view.tool != tool_move {
+	if tester.gui.view.tool != tool_select {
 		t.Error("Escape did not put the eraser away")
 	}
 }
@@ -286,7 +286,7 @@ func TestToolKeys(t *testing.T) {
 	for _, example := range []struct {
 		name key.Name
 		want map_tool
-	}{{"E", tool_eraser}, {"R", tool_restore}, {"M", tool_move}} {
+	}{{"E", tool_eraser}, {"R", tool_restore}, {"L", tool_lasso}, {"M", tool_rectangle}, {"S", tool_select}} {
 		tester.press_key(example.name)
 		if view.tool != example.want {
 			t.Errorf("%s chose tool %d, want %d", example.name, view.tool, example.want)
@@ -305,7 +305,7 @@ func TestToolKeys(t *testing.T) {
 		t.Fatal("the text field does not have the focus")
 	}
 	tester.press_key("E")
-	if view.tool != tool_move {
+	if view.tool != tool_select {
 		t.Error("typing in a text field chose the eraser")
 	}
 }

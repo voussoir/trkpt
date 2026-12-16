@@ -40,6 +40,17 @@ func is_inside(outline []world_point, point world_point) bool {
 	return inside
 }
 
+// extend_outline follows the mouse with the lasso, or moves the opposite corner of
+// the rectangle.
+func (view *map_view) extend_outline(corner world_point) {
+	if view.tool == tool_rectangle {
+		first := view.outline[0]
+		view.outline = []world_point{first, {x: corner.x, y: first.y}, corner, {x: first.x, y: corner.y}}
+		return
+	}
+	view.outline = append(view.outline, corner)
+}
+
 // end_lasso chooses the points inside the outline. With Shift, they are added to
 // the ones that were already chosen.
 func (gui *editor) end_lasso(outline []world_point, is_adding bool) {
@@ -51,11 +62,13 @@ func (gui *editor) end_lasso(outline []world_point, is_adding bool) {
 		for _, corner := range outline {
 			bounds.include(corner)
 		}
+		// Points use the copy of the world that is nearest to the outline.
+		middle := (bounds.min.x + bounds.max.x) / 2
 		choose := func(layer *track_layer, is_erased bool) {
 			for index := range layer.tracks {
 				track := &layer.tracks[index]
 				for position, point := range track.points {
-					point.x += math.Round(outline[0].x - point.x)
+					point.x += math.Round(middle - point.x)
 					if point.x < bounds.min.x || point.x > bounds.max.x ||
 						point.y < bounds.min.y || point.y > bounds.max.y || !is_inside(outline, point) {
 						continue
@@ -144,7 +157,10 @@ func (gui *editor) layout_lasso_panel(gtx layout.Context) layout.Dimensions {
 		gui.change_lassoed(false)
 	}
 	remaining, erased := gui.count_lassoed(false), gui.count_lassoed(true)
-	message := "Draw around some points"
+	name, message := "Lasso", "Draw around some points"
+	if gui.view.tool == tool_rectangle {
+		name, message = "Rectangle", "Drag across some points"
+	}
 	switch {
 	case remaining > 0 && erased > 0:
 		message = fmt.Sprintf("%s, and %s erased", format_points(remaining), format_count(erased))
@@ -153,12 +169,12 @@ func (gui *editor) layout_lasso_panel(gtx layout.Context) layout.Dimensions {
 	case erased > 0:
 		message = format_count(erased) + " erased"
 	}
-	return gui.layout_tool_panel(gtx, "Lasso", message, theme.text_faded, &controls.blocker, func(gtx layout.Context) layout.Dimensions {
+	return gui.layout_tool_panel(gtx, name, message, theme.text_faded, &controls.blocker, func(gtx layout.Context) layout.Dimensions {
 		size := gtx.Constraints.Max
 		middle := size.X / 2
 		place(gtx, image.Rect(0, 0, middle, size.Y), func(gtx layout.Context) layout.Dimensions {
 			return gui.kit.button(gtx, &controls.delete_button, button_look{
-				icon: "delete", label: "Delete", is_centered: true, is_disabled: remaining == 0,
+				icon: "eraser", label: "Delete", is_centered: true, is_disabled: remaining == 0,
 			})
 		})
 		place(gtx, image.Rect(middle, 0, size.X, size.Y), func(gtx layout.Context) layout.Dimensions {

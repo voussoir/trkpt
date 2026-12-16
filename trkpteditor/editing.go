@@ -25,15 +25,16 @@ type stroke struct {
 }
 
 type editing_controls struct {
-	move_button    widget.Clickable
-	eraser_button  widget.Clickable
-	restore_button widget.Clickable
-	lasso_button   widget.Clickable
-	undo_button    widget.Clickable
-	redo_button    widget.Clickable
-	save_button    widget.Clickable
-	size_slider    widget.Float
-	blocker        int
+	select_button    widget.Clickable
+	eraser_button    widget.Clickable
+	restore_button   widget.Clickable
+	lasso_button     widget.Clickable
+	rectangle_button widget.Clickable
+	undo_button      widget.Clickable
+	redo_button      widget.Clickable
+	save_button      widget.Clickable
+	size_slider      widget.Float
+	blocker          int
 }
 
 // A prompt is a question for the user. Its message can be answered with yes or
@@ -56,10 +57,10 @@ func (gui *editor) set_tool(tool map_tool) {
 	gui.view.cancel()
 	gui.pairing = nil
 	gui.view.tool = tool
-	if tool != tool_move {
+	if tool != tool_select {
 		gui.deselect()
 	}
-	if tool != tool_lasso {
+	if !tool.chooses_points() {
 		gui.lassoed = nil
 		gui.refresh_lassoed()
 	}
@@ -369,6 +370,7 @@ func (gui *editor) handle_tool_keys(gtx layout.Context) {
 			key.Filter{Name: "E"},
 			key.Filter{Name: "R"},
 			key.Filter{Name: "L"},
+			key.Filter{Name: "S"},
 			key.Filter{Name: key.NameDeleteForward},
 			key.Filter{Name: key.NameDeleteBackward},
 			key.Filter{Name: "["},
@@ -394,8 +396,8 @@ func (gui *editor) handle_tool_keys(gtx layout.Context) {
 			case gui.view.cancel():
 			case gui.pairing != nil:
 				gui.pairing = nil
-			case gui.view.tool != tool_move:
-				gui.set_tool(tool_move)
+			case gui.view.tool != tool_select:
+				gui.set_tool(tool_select)
 			default:
 				gui.deselect()
 			}
@@ -404,7 +406,9 @@ func (gui *editor) handle_tool_keys(gtx layout.Context) {
 		case "L":
 			gui.set_tool(tool_lasso)
 		case "M":
-			gui.set_tool(tool_move)
+			gui.set_tool(tool_rectangle)
+		case "S":
+			gui.set_tool(tool_select)
 		case "E":
 			gui.set_tool(tool_eraser)
 		case "R":
@@ -420,8 +424,8 @@ func (gui *editor) handle_tool_keys(gtx layout.Context) {
 func (gui *editor) handle_editing(gtx layout.Context) {
 	gui.handle_tool_keys(gtx)
 	controls := &gui.controls
-	for controls.move_button.Clicked(gtx) {
-		gui.set_tool(tool_move)
+	for controls.select_button.Clicked(gtx) {
+		gui.set_tool(tool_select)
 	}
 	for controls.eraser_button.Clicked(gtx) {
 		gui.set_tool(tool_eraser)
@@ -431,6 +435,9 @@ func (gui *editor) handle_editing(gtx layout.Context) {
 	}
 	for controls.lasso_button.Clicked(gtx) {
 		gui.set_tool(tool_lasso)
+	}
+	for controls.rectangle_button.Clicked(gtx) {
+		gui.set_tool(tool_rectangle)
 	}
 	for controls.undo_button.Clicked(gtx) {
 		gui.undo()
@@ -452,10 +459,11 @@ func (gui *editor) layout_tool_buttons(gtx layout.Context) layout.Dimensions {
 	}
 	return layout.Flex{Alignment: layout.Middle}.Layout(
 		gtx,
-		button(&controls.move_button, "move_map", tool_move),
-		button(&controls.eraser_button, "eraser", tool_eraser),
-		button(&controls.restore_button, "restore", tool_restore),
+		button(&controls.select_button, "cursor", tool_select),
+		button(&controls.rectangle_button, "rectangle", tool_rectangle),
 		button(&controls.lasso_button, "lasso", tool_lasso),
+		button(&controls.restore_button, "restore", tool_restore),
+		button(&controls.eraser_button, "eraser", tool_eraser),
 	)
 }
 
@@ -478,7 +486,7 @@ func (gui *editor) layout_tool_controls(gtx layout.Context) layout.Dimensions {
 	switch gui.view.tool {
 	case tool_eraser, tool_restore:
 		return gui.layout_brush_panel(gtx)
-	case tool_lasso:
+	case tool_lasso, tool_rectangle:
 		return gui.layout_lasso_panel(gtx)
 	}
 	return layout.Dimensions{}

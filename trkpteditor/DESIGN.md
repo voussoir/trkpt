@@ -34,7 +34,7 @@ Not included: importing GPX, recording, merging databases, upgrading database sc
 ## Layout
 
 - **Menu bar:** **File** contains Open, Save, Export to GPX and Quit. On a Mac, Quit is in the menu named after the program. **Edit** contains Undo, Redo and the tools. **View** shows or hides each panel and switches between light and dark. It also has Zoom in, Zoom out and Fit track.
-- **Toolbar:** Undo, Redo and Save, then the tools: moving the map, the eraser, the restore brush and the lasso. After those, it describes what's showing, and has room for messages, such as the number of unsaved changes. The version number is at the right end. The size of the brush is shown over the map.
+- **Toolbar:** Undo, Redo and Save, then the tools: Select, the rectangle, the lasso, the restore brush and the eraser. After those, it describes what's showing, and has room for messages, such as the number of unsaved changes. The version number is at the right end. The size of the brush is shown over the map.
 - **Center:** the map.
 - **Panels:** Days, Visits, Homepoints, Details and Timeline.
 
@@ -129,14 +129,15 @@ Changing what's shown never discards unsaved edits.
 |---|---|
 | Eraser | Marks points under the brush as deleted |
 | Restore brush | Shows deleted points as hollow circles and brings back those under the brush |
-| Move map | Click to select a point or homepoint. If both are near the mouse, the homepoint is selected. Once it's selected, drag it to move it |
-| Lasso | Draw around points, then delete or restore them. Hold Shift to add to the ones already chosen. They look like a point selected with the hand |
+| Select | Click to select a point or homepoint. If both are near the mouse, the homepoint is selected. Once it's selected, drag it to move it. Dragging anywhere else pans |
+| Lasso | Draw around points, then delete or restore them. Hold Shift to add to the ones already chosen. They look like a point selected with the Select tool |
+| Rectangle | The same as the lasso, but drag from one corner to the other |
 | Interpolate | Add a point halfway between two points |
 | Straighten | Move the points between two others onto a line, skipping any that would move more than 30 m |
 | Use as start / end | Set the start or end time to the selected point's |
 | Isolate segment | Show only the segment containing the selected point |
 
-**Brush.** It's a circle sized in screen pixels, with its size also shown in meters. Points are tested against the whole path between mouse positions, so fast strokes don't skip any. Affected points turn hollow during the stroke, and each stroke is one undo step. Escape cancels a stroke. `[` and `]` change the size of the brush, and `M`, `E`, `R` and `L` choose moving the map, the eraser, the restore brush and the lasso.
+**Brush.** It's a circle sized in screen pixels, with its size also shown in meters. Points are tested against the whole path between mouse positions, so fast strokes don't skip any. Affected points turn hollow during the stroke, and each stroke is one undo step. Escape cancels a stroke. `[` and `]` change the size of the brush, and `S`, `M`, `L`, `R` and `E` choose Select, the rectangle, the lasso, the restore brush and the eraser.
 
 **What can be edited.** A point is affected only if its device is visible and unlocked, it's inside the time range and ticked visits, and it passes the accuracy filter.
 
@@ -144,7 +145,7 @@ Changing what's shown never discards unsaved edits.
 
 **Moving a point.** It has to be selected before it can be dragged, which prevents accidents. While it's dragged, a line shows where it will connect. Escape puts it back.
 
-**Deleting.** The Delete key erases the selected point, the points chosen with the lasso, or the selected homepoint.
+**Deleting.** The Delete key erases the selected point, the points chosen with the lasso or rectangle, or the selected homepoint.
 
 **One device at a time.** Interpolate and Straighten need both points to be from the same device.
 
@@ -208,7 +209,7 @@ Icons come from the Android app's `res/drawable` folder. They are simple filled 
 | Export to GPX | `ic_save_to_storage_24dp` |
 | Device, locked | `ic_smartphone_24dp`, `ic_lock_24dp` |
 
-The Android app has no icons for the eraser, restore brush, lasso, show/hide or unlocked, so those need new ones in a matching style. The program's own icon can be made from `trkpt.svg`.
+The Android app has no icons for the eraser, cursor, restore brush, lasso, rectangle, show/hide or unlocked, so those need new ones in a matching style. The program's own icon can be made from `trkpt.svg`.
 
 ## Database
 

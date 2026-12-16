@@ -356,9 +356,61 @@ func TestLasso(t *testing.T) {
 	gui.change_lassoed(false)
 	expect_shown(t, gui, 3, 2)
 
-	gui.set_tool(tool_move)
+	gui.set_tool(tool_select)
 	if len(gui.lassoed) != 0 || len(gui.view.chosen.dots) != 0 {
 		t.Error("the points are still chosen after changing the tool")
+	}
+}
+
+func TestRectangle(t *testing.T) {
+	tester := here_tester(t)
+	gui := tester.gui
+	gui.set_tool(tool_rectangle)
+	tester.frame()
+	first := tester.on_map(40.0001, 10)
+	corner := func(x float32, y float32) f32.Point { return first.Add(f32.Pt(x, y)) }
+
+	// Both of these only leave out the points at 40, 10, from opposite corners. The
+	// wandering on the way doesn't matter.
+	tester.drag(corner(-30, 6), corner(-60, 90), corner(40, -40))
+	if gui.count_lassoed(false) != 3 {
+		t.Errorf("%d points are chosen, want 3", gui.count_lassoed(false))
+	}
+	tester.drag(corner(40, -40), corner(90, 60), corner(-30, 6))
+	if gui.count_lassoed(false) != 3 {
+		t.Errorf("%d points are chosen from the other corner, want 3", gui.count_lassoed(false))
+	}
+
+	// The lasso can continue with the same points.
+	gui.set_tool(tool_lasso)
+	if gui.count_lassoed(false) != 3 {
+		t.Error("changing to the lasso forgot the points")
+	}
+	gui.set_tool(tool_rectangle)
+	tester.press_key(key.NameDeleteForward)
+	if gui.count_lassoed(true) != 3 {
+		t.Errorf("%d points were erased, want 3", gui.count_lassoed(true))
+	}
+
+	// Clicking without dragging chooses nothing.
+	tester.drag(corner(-30, 6))
+	if len(gui.lassoed) != 0 {
+		t.Errorf("%d points are chosen after clicking", len(gui.lassoed))
+	}
+}
+
+func TestChoosingAcrossTheWholeWorld(t *testing.T) {
+	tester := here_tester(t)
+	gui := tester.gui
+	everything := len(gui.shown[0].points) + len(gui.shown[1].points)
+	// The points are more than half of the world away from the first corner.
+	gui.end_lasso([]world_point{{0.995, 0}, {0.995, 1}, {0.005, 1}, {0.005, 0}}, false)
+	if gui.count_lassoed(false) != everything {
+		t.Errorf("%d points are chosen, want %d", gui.count_lassoed(false), everything)
+	}
+	gui.end_lasso([]world_point{{0.005, 0}, {0.005, 1}, {0.995, 1}, {0.995, 0}}, false)
+	if gui.count_lassoed(false) != everything {
+		t.Errorf("%d points are chosen from the left, want %d", gui.count_lassoed(false), everything)
 	}
 }
 

@@ -31,10 +31,11 @@ const (
 type map_tool int
 
 const (
-	tool_move map_tool = iota
+	tool_select map_tool = iota
 	tool_eraser
 	tool_restore
 	tool_lasso
+	tool_rectangle
 )
 
 // is_brush_ready is whether pressing the mouse button would begin a stroke.
@@ -42,8 +43,13 @@ func (view *map_view) is_brush_ready() bool {
 	return (view.tool == tool_eraser || view.tool == tool_restore) && !view.is_space_held
 }
 
+// chooses_points is whether a tool chooses points by drawing around them.
+func (tool map_tool) chooses_points() bool {
+	return tool == tool_lasso || tool == tool_rectangle
+}
+
 func (view *map_view) is_lasso_ready() bool {
-	return view.tool == tool_lasso && !view.is_space_held
+	return view.tool.chooses_points() && !view.is_space_held
 }
 
 func (view *map_view) resize_brush(factor float32) {

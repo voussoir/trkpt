@@ -92,7 +92,7 @@ func TestDraggingPansTheMap(t *testing.T) {
 }
 
 func TestRightButtonPansWithAnyTool(t *testing.T) {
-	for _, tool := range []map_tool{tool_move, tool_eraser, tool_restore} {
+	for _, tool := range []map_tool{tool_select, tool_eraser, tool_restore} {
 		tester := new_map_tester(t)
 		view := tester.view
 		view.tool = tool

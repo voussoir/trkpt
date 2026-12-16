@@ -79,7 +79,7 @@ type map_view struct {
 	// on_stroke_end is called when the button is released, or with false if the
 	// stroke should be abandoned.
 	on_stroke_end func(is_finished bool)
-	// begin_drag is asked when the map is pressed with the hand tool. If it returns
+	// begin_drag is asked when the map is pressed with the Select tool. If it returns
 	// true, continue_drag and end_drag follow, and the map doesn't move.
 	begin_drag        func(x float64, y float64) bool
 	continue_drag     func(x float64, y float64)
@@ -87,11 +87,11 @@ type map_view struct {
 	is_object_dragged bool
 	// Where the lines will be when a dragged point is dropped.
 	preview []trkpt
-	// The outline that is being drawn with the lasso.
+	// The outline that is being drawn with the lasso or the rectangle.
 	outline   []world_point
 	is_adding bool
 	on_lasso  func(outline []world_point, is_adding bool)
-	// Points that were chosen with the lasso.
+	// Points that were chosen with the lasso or the rectangle.
 	chosen *dot_layer
 	// on_right_click is called when the right button is clicked without dragging.
 	on_right_click func(x float64, y float64)
@@ -172,7 +172,7 @@ func (view *map_view) layout(gtx layout.Context) layout.Dimensions {
 	view.layout_area(gtx)
 	// This is the same order as trkpt.
 	view.tracks.layout_lines(gtx, &view.camera)
-	if view.tool == tool_restore || view.tool == tool_lasso {
+	if view.tool == tool_restore || view.tool.chooses_points() {
 		view.erased.layout(gtx, &view.camera)
 	}
 	view.layout_homepoints(gtx)
@@ -265,7 +265,7 @@ func (view *map_view) handle_pointer(gtx layout.Context) {
 				continue
 			}
 			view.dragging = true
-			view.is_click = moved.Buttons == pointer.ButtonPrimary && view.tool == tool_move
+			view.is_click = moved.Buttons == pointer.ButtonPrimary && view.tool == tool_select
 			view.is_right_click = moved.Buttons == pointer.ButtonSecondary
 			view.drag_pointer = moved.PointerID
 			view.drag_position = moved.Position
@@ -280,7 +280,7 @@ func (view *map_view) handle_pointer(gtx layout.Context) {
 				continue
 			}
 			if view.outline != nil && moved.PointerID == view.drag_pointer {
-				view.outline = append(view.outline, view.camera.world_from_screen(float64(moved.Position.X), float64(moved.Position.Y)))
+				view.extend_outline(view.camera.world_from_screen(float64(moved.Position.X), float64(moved.Position.Y)))
 				continue
 			}
 			if view.is_object_dragged && moved.PointerID == view.drag_pointer {
@@ -322,7 +322,7 @@ func (view *map_view) is_busy() bool {
 	return view.dragging || view.is_stroking || view.outline != nil || view.is_object_dragged
 }
 
-// stop_dragging ends a lasso or the dragging of an object.
+// stop_dragging ends an outline or the dragging of an object.
 func (view *map_view) stop_dragging(is_finished bool) {
 	if outline := view.outline; outline != nil {
 		view.outline = nil

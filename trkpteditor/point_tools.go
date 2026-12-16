@@ -332,8 +332,8 @@ func (gui *editor) straighten(first trkpt, second trkpt) {
 	gui.notice = "Straightened " + format_points(len(step.points))
 }
 
-// delete_selected erases the selected point, or everything in the lasso, or
-// removes the selected homepoint.
+// delete_selected erases the selected point, or everything in the lasso or
+// rectangle, or removes the selected homepoint.
 func (gui *editor) delete_selected() {
 	if len(gui.lassoed) > 0 {
 		gui.change_lassoed(true)

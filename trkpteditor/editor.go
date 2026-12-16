@@ -81,7 +81,7 @@ type editor struct {
 	drag   object_drag
 	// Waiting for a second point, to interpolate or straighten.
 	pairing *pairing
-	// The points chosen with the lasso, by ID.
+	// The points chosen with the lasso or the rectangle, by ID.
 	lassoed          map[int64]lassoed_point
 	lasso            lasso_controls
 	home_form        home_form
@@ -535,7 +535,8 @@ func (gui *editor) update_menu() {
 	gui.set_menu_enabled(menu_redo, len(gui.edits.redo_steps) > 0)
 	gui.set_menu_enabled(menu_delete, gui.has_deletable())
 	gui.set_menu_checked(menu_lasso, gui.view.tool == tool_lasso)
-	gui.set_menu_checked(menu_move, gui.view.tool == tool_move)
+	gui.set_menu_checked(menu_rectangle, gui.view.tool == tool_rectangle)
+	gui.set_menu_checked(menu_select, gui.view.tool == tool_select)
 	gui.set_menu_checked(menu_eraser, gui.view.tool == tool_eraser)
 	gui.set_menu_checked(menu_restore, gui.view.tool == tool_restore)
 	gui.set_menu_enabled(menu_previous_day, gui.current != nil)
@@ -567,14 +568,16 @@ func (gui *editor) handle_menu(action menu_action) {
 		gui.undo()
 	case menu_redo:
 		gui.redo()
-	case menu_move:
-		gui.set_tool(tool_move)
+	case menu_select:
+		gui.set_tool(tool_select)
 	case menu_eraser:
 		gui.set_tool(tool_eraser)
 	case menu_restore:
 		gui.set_tool(tool_restore)
 	case menu_lasso:
 		gui.set_tool(tool_lasso)
+	case menu_rectangle:
+		gui.set_tool(tool_rectangle)
 	case menu_delete:
 		gui.delete_selected()
 	case menu_add_homepoint:

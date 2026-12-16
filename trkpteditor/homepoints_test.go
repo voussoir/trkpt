@@ -222,7 +222,7 @@ func TestTypingInAHomepointDoesNotDeleteIt(t *testing.T) {
 	tester.frame()
 	tester.press_key(key.NameDeleteBackward)
 	tester.press_key("E")
-	if len(gui.view.homepoints) != 2 || gui.view.tool != tool_move {
+	if len(gui.view.homepoints) != 2 || gui.view.tool != tool_select {
 		t.Error("typing deleted the homepoint, or chose a tool")
 	}
 }

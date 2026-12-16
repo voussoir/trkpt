@@ -33,10 +33,11 @@ const (
 	menu_save
 	menu_undo
 	menu_redo
-	menu_move
+	menu_select
 	menu_eraser
 	menu_restore
 	menu_lasso
+	menu_rectangle
 	menu_delete
 	menu_add_homepoint
 	menu_interpolate
@@ -99,10 +100,11 @@ func application_menus(include_quit bool) []menu {
 		{action: menu_undo, label: "&Undo", shortcut: "Z"},
 		redo,
 		menu_separator,
-		{action: menu_move, label: "&Move map (M)"},
-		{action: menu_eraser, label: "&Eraser (E)"},
-		{action: menu_restore, label: "Restore &brush (R)"},
+		{action: menu_select, label: "&Select (S)"},
+		{action: menu_rectangle, label: "Rec&tangle (M)"},
 		{action: menu_lasso, label: "&Lasso (L)"},
+		{action: menu_restore, label: "Restore &brush (R)"},
+		{action: menu_eraser, label: "&Eraser (E)"},
 		menu_separator,
 		{action: menu_delete, label: "&Delete (Del)"},
 	}}
