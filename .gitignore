@@ -67,3 +67,6 @@ fastlane/readme.md
 
 # Misc
 .DS_Store
+
+# Syncthing
+.stfolder
