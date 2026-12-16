@@ -123,7 +123,7 @@ Everything on the map matches three choices, and the Tracks panel lists the resu
 When a database is opened, today is loaded. If today has no points, the most recent day that has some is loaded instead, and the timeline and the Days panel make that clear.
 
 - Click a day to load it, or Shift-click for a span. A range can cross midnight.
-- The timeline shows point density for each device. Scroll to zoom from hours to months, drag the ends to resize the range, or drag the middle to move it. Dragging from outside the range selects a new one. Dragging anywhere with the right or middle button pans.
+- The timeline shows point density for each device. Scroll with a wheel or pinch to zoom from hours to months, drag the ends to resize the range, or drag the middle to move it. Dragging from outside the range selects a new one. Dragging anywhere with the right or middle button pans.
 - Typed times give exact ranges.
 - Days and times use the computer's time zone until another is chosen. The zone in use is always shown, and daylight saving changes are respected.
 
@@ -173,7 +173,7 @@ Back doesn't affect edits, which have Undo. Changing what's shown never discards
 ## Map
 
 - Drag to pan, scroll with a wheel to zoom at the cursor, double-click to zoom in. With any tool, dragging with the right or middle button also pans, and so does dragging while holding Space.
-- On a touchpad, swiping with two fingers pans and pinching zooms. Pinching also zooms the timeline. Holding Ctrl (or Cmd on a Mac) while scrolling always zooms. Gio doesn't report pinches or the kind of device, so `touchpad_windows.go` and `touchpad_darwin.m` do. Windows doesn't clearly say what is scrolling, so small steps are taken to mean a touchpad. A mouse with a very smooth wheel might pan because of this.
+- On a touchpad, swiping with two fingers pans and pinching zooms. On the timeline, swiping sideways pans, swiping up or down does nothing, and pinching zooms. Holding Ctrl (or Cmd on a Mac) while scrolling always zooms. Gio doesn't report pinches or the kind of device, so `touchpad_windows.go` and `touchpad_darwin.m` do. Windows doesn't clearly say what is scrolling, so small steps are taken to mean a touchpad. A mouse with a very smooth wheel might pan because of this.
 - The start and end of each segment are marked, and lines break at gaps over 5 minutes.
 - Individual points can be selected from zoom 16, as in trkpt. The eraser works at any zoom.
 - The accuracy filter starts at 30 m, trkpt's default. Points it hides can't be edited.

@@ -181,7 +181,10 @@ func (gui *editor) handle_timeline(gtx layout.Context) {
 		}
 		switch moved.Kind {
 		case pointer.Scroll:
-			line.zoom(moved.Position.X, math.Exp2(float64(moved.Scroll.Y)/scroll_per_zoom_level), gui.longest_window())
+			// There is nothing for a swipe to pan to above or below.
+			if !gui.view.is_swipe(moved) {
+				line.zoom(moved.Position.X, math.Exp2(float64(moved.Scroll.Y)/scroll_per_zoom_level), gui.longest_window())
+			}
 			milliseconds_per_pixel := float64(line.window.end-line.window.start) / float64(max(1, line.graph_width))
 			line.scroll(int64(float64(moved.Scroll.X) * milliseconds_per_pixel))
 

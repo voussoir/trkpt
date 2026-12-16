@@ -57,6 +57,43 @@ func TestSwipingGoesInTheRightDirection(t *testing.T) {
 	}
 }
 
+func TestSwipingTheTimelineOnlyPans(t *testing.T) {
+	for _, example := range []struct {
+		name      string
+		is_swipe  bool
+		modifiers key.Modifiers
+		scroll    f32.Point
+		is_pan    bool
+		is_zoom   bool
+	}{
+		{"swiping down", true, 0, f32.Pt(0, -60), false, false},
+		{"swiping sideways", true, 0, f32.Pt(60, 0), true, false},
+		{"swiping diagonally", true, 0, f32.Pt(60, -60), true, false},
+		{"a wheel", false, 0, f32.Pt(0, -60), false, true},
+		{"a wheel pushed sideways", false, 0, f32.Pt(60, 0), true, false},
+		{"swiping with Ctrl", true, key.ModCtrl, f32.Pt(0, -60), false, true},
+	} {
+		tester := opened_tester(t)
+		gui := tester.gui
+		gui.view.is_swiping = func() bool { return example.is_swipe }
+		line := &gui.timeline
+		before := line.window
+		moment := at_hour(9, 6)
+		x := line.graph_x(moment)
+		tester.router.Queue(pointer.Event{
+			Kind: pointer.Scroll, Source: pointer.Mouse, Position: tester.timeline_position(moment),
+			Scroll: example.scroll, Modifiers: example.modifiers,
+		})
+		tester.frame()
+		tester.frame()
+		has_panned := !close_to(line.graph_x(moment), x, 0.5)
+		has_zoomed := line.window.end-line.window.start != before.end-before.start
+		if has_panned != example.is_pan || has_zoomed != example.is_zoom {
+			t.Errorf("%s: panned is %v and zoomed is %v", example.name, has_panned, has_zoomed)
+		}
+	}
+}
+
 func TestPinching(t *testing.T) {
 	tester := opened_tester(t)
 	gui := tester.gui

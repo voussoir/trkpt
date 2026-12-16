@@ -341,12 +341,17 @@ func (view *map_view) handle_pointer(gtx layout.Context) {
 	}
 }
 
-// handle_scroll moves the map for two fingers on a touchpad, and zooms for a wheel.
-// Holding Ctrl, or Cmd on a Mac, always zooms.
+// is_swipe is whether scrolling came from two fingers on a touchpad, and should only
+// pan. Holding Ctrl, or Cmd on a Mac, always zooms.
+func (view *map_view) is_swipe(moved pointer.Event) bool {
+	is_zooming := moved.Modifiers.Contain(key.ModCtrl) || moved.Modifiers.Contain(key.ModShortcut)
+	return view.is_swiping() && !is_zooming
+}
+
+// handle_scroll moves the map for a swipe, and zooms for a wheel.
 func (view *map_view) handle_scroll(moved pointer.Event) {
 	swipe := moved.Scroll.Mul(-float32(swipe_pixels(view.camera.density)))
-	is_zooming := moved.Modifiers.Contain(key.ModCtrl) || moved.Modifiers.Contain(key.ModShortcut)
-	if view.is_swiping() && !is_zooming {
+	if view.is_swipe(moved) {
 		view.camera.pan(swipe)
 		return
 	}
