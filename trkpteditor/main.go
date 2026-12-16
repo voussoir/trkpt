@@ -69,6 +69,10 @@ func run(path string) error {
 	menu_bar := new_native_menu(window)
 	menu_bar.saved_window = file.window
 	menu_bar.save_window = file.save_window
+	// Asking for a frame from the window's own thread could wait forever.
+	pad := &touchpad{changed: func() { go window.Invalidate() }}
+	menu_bar.touchpad = pad
+	gui.view.is_swiping = pad.is_swiping.Load
 	gui.set_title = menu_bar.set_title
 	gui.set_menu_enabled = menu_bar.set_enabled
 	gui.set_menu_checked = menu_bar.set_checked
@@ -106,6 +110,7 @@ func run(path string) error {
 			for _, action := range menu_bar.take() {
 				gui.handle_menu(action)
 			}
+			gui.pinch(pad.take())
 			gtx := app.NewContext(&operations, event)
 			gui.layout(gtx)
 			event.Frame(gtx.Ops)

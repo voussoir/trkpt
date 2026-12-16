@@ -44,6 +44,7 @@ type native_menu struct {
 	menu_queue
 	window *app.Window
 	window_memory
+	touchpad  *touchpad
 	installed bool
 	unsaved   bool
 	view      uintptr
@@ -70,6 +71,7 @@ func (bar *native_menu) handle_event(received event.Event) {
 	mac_menu_queue = &bar.menu_queue
 	bar.window.Run(func() {
 		watch_window(bar.view, bar.saved_window, bar.save_window)
+		watch_touchpad(bar.view, bar.touchpad)
 		C.trkpteditor_watch_quit(C.int(menu_quit))
 		for _, contents := range application_menus(menus_include_quit) {
 			with_c_string(without_mnemonic(contents.title), func(title *C.char) {

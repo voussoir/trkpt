@@ -93,6 +93,8 @@ type map_view struct {
 	on_lasso  func(outline []world_point, is_adding bool)
 	// Points that were chosen with the lasso or the rectangle.
 	chosen *dot_layer
+	// is_swiping is whether the latest scrolling came from a touchpad.
+	is_swiping func() bool
 	// on_right_click is called when the right button is clicked without dragging.
 	on_right_click func(x float64, y float64)
 	// layout_controls draws over the map.
@@ -141,6 +143,7 @@ func new_map_view(tiles *tile_store, shaper *text.Shaper) *map_view {
 		end_drag:       func(bool) {},
 		on_lasso:       func([]world_point, bool) {},
 		on_right_click: func(float64, float64) {},
+		is_swiping:     func() bool { return false },
 		chosen:         &dot_layer{is_selected: true},
 		layout_controls: func(gtx layout.Context) layout.Dimensions {
 			return layout.Dimensions{}
@@ -210,6 +213,7 @@ func (view *map_view) handle_pointer(gtx layout.Context) {
 			Target: view,
 			Kinds: pointer.Press | pointer.Drag | pointer.Release | pointer.Cancel | pointer.Scroll |
 				pointer.Move | pointer.Enter | pointer.Leave,
+			ScrollX: pointer.ScrollRange{Min: math.MinInt32, Max: math.MaxInt32},
 			ScrollY: pointer.ScrollRange{Min: math.MinInt32, Max: math.MaxInt32},
 		})
 		if !ok {
@@ -230,8 +234,7 @@ func (view *map_view) handle_pointer(gtx layout.Context) {
 
 		switch moved.Kind {
 		case pointer.Scroll:
-			zoom := view.camera.zoom - float64(moved.Scroll.Y)/scroll_per_zoom_level
-			view.camera.zoom_at(zoom, float64(moved.Position.X), float64(moved.Position.Y))
+			view.handle_scroll(moved)
 
 		case pointer.Press:
 			if view.is_busy() {
@@ -315,6 +318,21 @@ func (view *map_view) handle_pointer(gtx layout.Context) {
 			view.dragging = false
 		}
 	}
+}
+
+// handle_scroll moves the map for two fingers on a touchpad, and zooms for a wheel.
+// Holding Ctrl, or Cmd on a Mac, always zooms.
+func (view *map_view) handle_scroll(moved pointer.Event) {
+	swipe := moved.Scroll.Mul(-float32(swipe_pixels(view.camera.density)))
+	is_zooming := moved.Modifiers.Contain(key.ModCtrl) || moved.Modifiers.Contain(key.ModShortcut)
+	if view.is_swiping() && !is_zooming {
+		view.camera.pan(swipe)
+		return
+	}
+	// Some wheels can also be pushed sideways.
+	view.camera.pan(f32.Pt(swipe.X, 0))
+	zoom := view.camera.zoom - float64(moved.Scroll.Y)/scroll_per_zoom_level
+	view.camera.zoom_at(zoom, float64(moved.Position.X), float64(moved.Position.Y))
 }
 
 // is_busy is whether a mouse button is already being used for something.

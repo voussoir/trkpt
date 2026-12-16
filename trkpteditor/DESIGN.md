@@ -116,7 +116,8 @@ Changing what's shown never discards unsaved edits.
 
 ## Map
 
-- Drag to pan, scroll to zoom at the cursor, double-click to zoom in. With any tool, dragging with the right or middle button also pans, and so does dragging while holding Space.
+- Drag to pan, scroll with a wheel to zoom at the cursor, double-click to zoom in. With any tool, dragging with the right or middle button also pans, and so does dragging while holding Space.
+- On a touchpad, swiping with two fingers pans and pinching zooms. Pinching also zooms the timeline. Holding Ctrl (or Cmd on a Mac) while scrolling always zooms. Gio doesn't report pinches or the kind of device, so `touchpad_windows.go` and `touchpad_darwin.m` do. Windows doesn't clearly say what is scrolling, so small steps are taken to mean a touchpad. A mouse with a very smooth wheel might pan because of this.
 - The start and end of each segment are marked, and lines break at gaps over 5 minutes.
 - Individual points can be selected from zoom 16, as in trkpt. The eraser works at any zoom.
 - The accuracy filter starts at 30 m, trkpt's default. Points it hides can't be edited.

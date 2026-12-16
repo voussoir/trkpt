@@ -18,7 +18,8 @@ const (
 type native_menu struct {
 	menu_queue
 	window_memory
-	window *app.Window
+	touchpad *touchpad
+	window   *app.Window
 }
 
 func new_native_menu(window *app.Window) *native_menu {

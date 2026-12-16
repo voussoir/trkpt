@@ -67,11 +67,12 @@ var (
 type native_menu struct {
 	menu_queue
 	window_memory
-	window  *app.Window
-	hwnd    uintptr
-	bar     uintptr
-	enabled map[menu_action]bool
-	checked map[menu_action]bool
+	touchpad *touchpad
+	window   *app.Window
+	hwnd     uintptr
+	bar      uintptr
+	enabled  map[menu_action]bool
+	checked  map[menu_action]bool
 }
 
 func new_native_menu(window *app.Window) *native_menu {
@@ -100,6 +101,7 @@ func (bar *native_menu) handle_event(received event.Event) {
 	bar.hwnd = view.HWND
 	menu_window_queue = &bar.menu_queue
 	menu_save_window = bar.save_window
+	menu_touchpad = bar.touchpad
 	bar.window.Run(func() {
 		bar.install()
 		restore_window(bar.hwnd, bar.saved_window)
@@ -258,6 +260,9 @@ func menu_wndproc(hwnd uintptr, message uintptr, wparam uintptr, lparam uintptr)
 	case message == wm_command && lparam == 0 && wparam>>16 == 0:
 		// The high word and lparam are zero when the source is a menu.
 		menu_window_queue.choose(menu_action(wparam & 0xffff))
+		return 0
+
+	case (message == wm_pointerwheel || message == wm_pointerhwheel) && handle_wheel(message, wparam):
 		return 0
 
 	case message == wm_show_popup:

@@ -65,13 +65,16 @@ type timeline struct {
 	// The times at the left and right edges.
 	window time_range
 
-	mode         timeline_drag
-	pointer      pointer.ID
-	drag_from    float32
-	drag_times   time_range
-	drag_window  time_range
-	last_press   time.Duration
-	has_pressed  bool
+	mode        timeline_drag
+	pointer     pointer.ID
+	drag_from   float32
+	drag_times  time_range
+	drag_window time_range
+	last_press  time.Duration
+	has_pressed bool
+	// Where the mouse is, while it is over the graph.
+	cursor_x     float32
+	has_cursor   bool
 	graph_width  int
 	graph_height int
 	// Where the graph is in the panel.
@@ -149,8 +152,9 @@ func (gui *editor) handle_timeline(gtx layout.Context) {
 	line := &gui.timeline
 	for {
 		received, ok := gtx.Event(pointer.Filter{
-			Target:  line,
-			Kinds:   pointer.Press | pointer.Drag | pointer.Release | pointer.Cancel | pointer.Scroll,
+			Target: line,
+			Kinds: pointer.Press | pointer.Drag | pointer.Release | pointer.Cancel | pointer.Scroll |
+				pointer.Move | pointer.Enter | pointer.Leave,
 			ScrollX: pointer.ScrollRange{Min: -1 << 20, Max: 1 << 20},
 			ScrollY: pointer.ScrollRange{Min: -1 << 20, Max: 1 << 20},
 		})
@@ -158,7 +162,17 @@ func (gui *editor) handle_timeline(gtx layout.Context) {
 			return
 		}
 		moved, ok := received.(pointer.Event)
-		if !ok || gui.current == nil {
+		if !ok {
+			continue
+		}
+		switch moved.Kind {
+		case pointer.Enter, pointer.Move, pointer.Drag:
+			line.cursor_x = moved.Position.X
+			line.has_cursor = true
+		case pointer.Leave:
+			line.has_cursor = false
+		}
+		if gui.current == nil {
 			continue
 		}
 		switch moved.Kind {
