@@ -28,6 +28,8 @@ const (
 	menu_details
 	menu_when_was_i_here
 	menu_export
+	menu_dark_mode
+	menu_reset_panels
 )
 
 // menu_panels are the items that show and hide panels.
@@ -86,6 +88,9 @@ func application_menus(include_quit bool) []menu {
 		{action: menu_details, label: "Detai&ls"},
 		{action: menu_timeline, label: "&Timeline"},
 		{action: menu_hide_panels, label: "&Hide panels", shortcut: "\\"},
+		{action: menu_reset_panels, label: "&Reset panels"},
+		menu_separator,
+		{action: menu_dark_mode, label: "Dar&k mode", shortcut: "D"},
 	}}
 	return []menu{file, view}
 }

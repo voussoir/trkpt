@@ -44,6 +44,7 @@ type editor struct {
 
 	// The window provides these, so that tests can run without one.
 	choose_file      func()
+	save_settings    func(settings)
 	save_gpx         func(name string, tracks []device_track)
 	set_title        func(string)
 	quit             func()
@@ -100,6 +101,7 @@ func new_editor(view *map_view, source *loader, density *density_index, shaper *
 		kit:              kit,
 		panels:           new_panel_area(kit),
 		choose_file:      func() {},
+		save_settings:    func(settings) {},
 		save_gpx:         func(string, []device_track) {},
 		set_title:        func(string) {},
 		quit:             func() {},
@@ -111,6 +113,7 @@ func new_editor(view *map_view, source *loader, density *density_index, shaper *
 	gui.go_to_field.SingleLine = true
 	gui.go_to_field.Submit = true
 	gui.add_panels()
+	gui.panels.changed = gui.settings_changed
 	view.on_click = gui.click_map
 	return gui
 }
@@ -339,7 +342,9 @@ func (gui *editor) finish_export(path string, err error) {
 }
 
 // settings_changed is called when there is something new to remember.
-func (gui *editor) settings_changed() {}
+func (gui *editor) settings_changed() {
+	gui.save_settings(gui.current_settings())
+}
 
 func (gui *editor) layout(gtx layout.Context) layout.Dimensions {
 	gui.handle_loading()
@@ -368,6 +373,7 @@ func (gui *editor) update_menu() {
 	for action, id := range menu_panels {
 		gui.set_menu_checked(action, gui.panels.is_open(id))
 	}
+	gui.set_menu_checked(menu_dark_mode, theme.is_dark)
 	gui.set_menu_checked(menu_timeline, !gui.timeline.is_closed)
 	gui.set_menu_checked(menu_hide_panels, gui.panels.is_hidden)
 }
@@ -412,6 +418,18 @@ func (gui *editor) handle_menu(action menu_action) {
 		} else {
 			gui.timeline.is_closed = !gui.timeline.is_closed
 		}
+		gui.settings_changed()
+	case menu_dark_mode:
+		gui.set_dark_mode(!theme.is_dark)
+		gui.settings_changed()
+	case menu_reset_panels:
+		for _, current := range gui.panels.panels {
+			current.state.IsOpen = true
+		}
+		gui.panels.is_hidden = false
+		gui.timeline.is_closed = false
+		gui.reset_panels()
+		gui.settings_changed()
 	case menu_hide_panels:
 		gui.panels.is_hidden = !gui.panels.is_hidden
 	}

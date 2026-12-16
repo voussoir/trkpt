@@ -226,3 +226,28 @@ func TestEveryIconLoads(t *testing.T) {
 		}
 	}
 }
+
+func TestDarkTilesAreInvertedOnce(t *testing.T) {
+	server := new_test_tile_server(t)
+	store := open_test_store(t, server, t.TempDir())
+	key := tile_key{zoom: 3, x: 1, y: 2}
+	store.request([]tile_key{key})
+	wait_until(t, "the download", has_tile(store, key))
+
+	store.set_inverted(true)
+	if has_tile(store, key)() {
+		t.Error("the light tile is still in memory")
+	}
+	store.request([]tile_key{key})
+	wait_until(t, "the dark tile", has_tile(store, key))
+	if count := server.request_count(); count != 1 {
+		t.Errorf("the server received %d requests, want 1", count)
+	}
+
+	picture := image.NewRGBA(image.Rect(0, 0, 1, 1))
+	picture.Set(0, 0, color.NRGBA{R: 10, G: 200, B: 255, A: 255})
+	invert_colors(picture)
+	if got := picture.RGBAAt(0, 0); got != (color.RGBA{R: 245, G: 55, B: 0, A: 255}) {
+		t.Errorf("the inverted color is %v", got)
+	}
+}

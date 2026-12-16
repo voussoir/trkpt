@@ -1,7 +1,7 @@
 trkpteditor design
 ==================
 
-Status: milestone 1 is done, and milestone 2 is in progress. See [Milestones](#milestones).
+Status: milestones 1 and 2 are done. See [Milestones](#milestones).
 
 trkpteditor is a desktop viewer and editor for trkpt databases. It shows recorded tracks on a map, lets you choose what to view by time or by place, and lets you edit trackpoints and homepoints. It can also export what you're viewing to GPX.
 
@@ -34,7 +34,7 @@ Not included: importing GPX, recording, merging databases, upgrading database sc
 ## Layout
 
 - **Menu bar:** **File** contains Open, Save, Export to GPX and Quit. On a Mac, Quit is in the menu named after the program. **Edit** contains Undo and Redo. **View** shows or hides each panel and switches between light and dark. It also has Zoom in, Zoom out and Fit track.
-- **Toolbar:** editing tools, brush size, and the number of unsaved edits.
+- **Toolbar:** previous and next day, When was I here, a description of what's showing, and a field for going to coordinates. Later, also the editing tools, brush size, and the number of unsaved edits.
 - **Center:** the map.
 - **Panels:** Devices, Days, Visits, Homepoints and Details.
 - **Bottom:** the timeline, with typed start and end times. It can be collapsed, but it doesn't float.
@@ -48,7 +48,7 @@ Panels start docked: Devices on the left with Days, Visits and Homepoints as tab
 - **Float:** drag a panel by its title bar, or a tab by its label, to detach it. It then floats over the map and can be moved anywhere inside the main window.
 - **Dock:** drag it back to the left or right edge.
 - **Close:** use the X in the title bar. The **View** menu brings it back.
-- **Hide everything:** one key hides all the panels and the timeline, so the map fills the window. Pressing it again restores them.
+- **Hide everything:** Ctrl+\ (Cmd+\ on a Mac) hides all the panels and the timeline, so the map fills the window. Pressing it again restores them.
 
 Each panel's position, size and docked state are remembered. If the main window gets smaller, floating panels are moved to stay inside it. Clicks and brush strokes on a panel don't reach the map underneath.
 
@@ -251,9 +251,10 @@ A crash loses unsaved edits. A crash during a save doesn't leave it half done, b
 - **SQLite:** `modernc.org/sqlite` is pure Go, which keeps the `CGO_ENABLED=0` Windows build used for PGUI. Tests confirm that it supports the R-tree and runs trkpt's triggers correctly.
 - **Memory:** points being viewed are loaded into memory. Edits are kept separately, so they survive changing the view.
 - **Large files:** the whole database is never loaded at once. Loading a time range uses an index, so it doesn't depend on the size of the file. Listing every day that has points does have to read the whole table, so the Days panel and timeline fill in while the map is already usable.
-- **Drawing:** start simply, by drawing every point in view. If that proves slow in real use, optimize then.
+- **Drawing:** start simply, by drawing every point in view. Points that land on the same pixel are skipped. Gio crashes if it's given too much at once, so very large drawings are spread over several frames.
 - **File dialogs:** `gioui.org/x/explorer`. Dropping files onto the window isn't planned, because Gio doesn't appear to support it.
-- **Panels:** Gio has no docking or floating panels, so these are our own code. Panel positions are saved in the program's own data folder.
+- **Panels:** Gio has no docking or floating panels, so these are our own code. Their positions are saved with the other settings.
+- **Saved files:** settings are in `%AppData%\trkpteditor\settings.json` on Windows and `~/Library/Application Support/trkpteditor/settings.json` on a Mac. Map tiles are cached in `%LocalAppData%\trkpteditor\tiles` and `~/Library/Caches/trkpteditor/tiles`. The cache can be deleted at any time, and has no size limit.
 - **Menus:** native menus on both platforms. Gio doesn't provide them, so `menu_windows.go` and `menu_darwin.m` attach them to Gio's window, and both use the list in `menu.go`. On a Mac, they're in the system menu bar. On Windows, the menu bar stays light in dark mode, because Windows has no official way to change it.
 - **Building:** run `compile.bat` on Windows or `compile.sh` on a Mac. Mac builds must be made on a Mac, because Gio needs cgo there.
 - **Icons:** after changing an icon in the Android app, run `go run ./tools/convert_icons`.
@@ -262,7 +263,7 @@ A crash loses unsaved edits. A crash during a save doesn't leave it half done, b
 ## Milestones
 
 1. **Foundation (done).** Confirm that the SQLite driver can read the R-tree and run the triggers, show the map, and convert the icons.
-2. **Viewer.** Docked and floating panels, devices, days, time range, When was I here, visits, homepoints, details and GPX export. Never writes to the database. So far, it opens a database, shows one day at a time, and moves between days.
+2. **Viewer (done).** Docked and floating panels, devices, days, time range, When was I here, visits, homepoints, details and GPX export. Never writes to the database.
 3. **Eraser and saving.** Eraser, restore brush, undo and Save.
 4. **Remaining editing.** Homepoint editing, select, drag, lasso, interpolate, straighten and isolate.
 5. **Later ideas.** Automatic cloud detection, removing old points inside homepoints, a heatmap for very large ranges, and crash recovery.

@@ -62,18 +62,18 @@ type panel struct {
 
 // A dock_group is one or more panels that share a space as tabs.
 type dock_group struct {
-	Panels []panel_id `json:"panels"`
-	Active panel_id   `json:"active"`
+	Panels []panel_id
+	Active panel_id
 	// The share of the height, relative to the others.
-	Weight float32 `json:"weight"`
+	Weight float32
 
 	splitter drag_area
 	blocker  int
 }
 
 type dock struct {
-	Groups []*dock_group `json:"groups"`
-	Width  float32       `json:"width"`
+	Groups []*dock_group
+	Width  float32
 
 	splitter drag_area
 }

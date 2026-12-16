@@ -43,7 +43,13 @@ func run(path string) error {
 		app.MinSize(480, 320),
 	)
 
-	tiles := new_tile_store(default_tile_url, default_tile_cache_folder(), window.Invalidate)
+	settings_path := default_settings_path()
+	saved := load_settings(settings_path)
+	tile_url := default_tile_url
+	if saved != nil && saved.TileURL != "" {
+		tile_url = saved.TileURL
+	}
+	tiles := new_tile_store(tile_url, default_tile_cache_folder(), window.Invalidate)
 	defer tiles.close()
 	source := new_loader(window.Invalidate)
 	defer source.close()
@@ -52,6 +58,15 @@ func run(path string) error {
 	shaper := text.NewShaper(text.WithCollection(gofont.Collection()))
 
 	gui := new_editor(new_map_view(tiles, shaper), source, density, shaper)
+	gui.apply_settings(saved)
+	gui.save_settings = func(current settings) {
+		if settings_path == "" {
+			return
+		}
+		if err := save_settings(settings_path, current); err != nil {
+			log.Printf("Saving the settings: %v", err)
+		}
+	}
 	gui.quit = func() { window.Perform(system.ActionClose) }
 	menu_bar := new_native_menu(window)
 	gui.set_title = menu_bar.set_title
