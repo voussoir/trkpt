@@ -23,6 +23,15 @@ type visit struct {
 	is_hidden bool
 }
 
+// contains is whether a time is during the visit.
+func (value *visit) contains(moment int64) bool {
+	return moment >= value.start_time && moment <= value.end_time
+}
+
+func has_time(points []trkpt, moment int64) bool {
+	return len(filter_times(points, time_range{start: moment, end: moment + 1})) > 0
+}
+
 // find_visits lists the latest visits first.
 func find_visits(tracks []device_track) []visit {
 	var visits []visit

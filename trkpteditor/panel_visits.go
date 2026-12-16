@@ -105,6 +105,21 @@ func (panel *visits_panel) visible_points(track int, points []trkpt) []trkpt {
 	return visible
 }
 
+// is_visible_at is whether a time is during one of a device's ticked visits.
+func (panel *visits_panel) is_visible_at(device_id string, moment int64) bool {
+	for index := range panel.visits {
+		value := &panel.visits[index]
+		if value.device_id != device_id || !value.contains(moment) {
+			continue
+		}
+		if panel.alone >= 0 {
+			return panel.alone == index
+		}
+		return !value.is_hidden
+	}
+	return false
+}
+
 func (gui *editor) update_visit_rows() {
 	panel := &gui.visits
 	panel.rows = panel.rows[:0]

@@ -48,17 +48,18 @@ func fingerprint_file(path string) (file_fingerprint, error) {
 
 type save_result struct {
 	// What was written. Either everything was, or nothing.
-	written []point_change
-	// Changes to points that aren't the way they were when they were loaded.
-	conflicts   []point_change
+	written    change_set
+	new_points []saved_point
+	// Changes to things that aren't the way they were when they were loaded.
+	conflicts   change_set
 	fingerprint file_fingerprint
 	err         error
 }
 
-// save_changes writes every change in one transaction. If any of the points are
-// not the same as when they were loaded, nothing is written, unless
+// save_changes writes every change in one transaction. If any of the points or
+// homepoints are not the same as when they were loaded, nothing is written, unless
 // skip_conflicts is true.
-func save_changes(path string, changes []point_change, skip_conflicts bool) save_result {
+func save_changes(path string, changes change_set, skip_conflicts bool) save_result {
 	result, err := try_save_changes(path, changes, skip_conflicts)
 	if err != nil {
 		return save_result{err: fmt.Errorf("could not save %s: %w", filepath.Base(path), err)}
@@ -66,7 +67,7 @@ func save_changes(path string, changes []point_change, skip_conflicts bool) save
 	return result
 }
 
-func try_save_changes(path string, changes []point_change, skip_conflicts bool) (save_result, error) {
+func try_save_changes(path string, changes change_set, skip_conflicts bool) (save_result, error) {
 	journal := path + "-journal"
 	if _, err := os.Stat(journal); err == nil {
 		return save_result{}, fmt.Errorf(
@@ -101,12 +102,15 @@ func try_save_changes(path string, changes []point_change, skip_conflicts bool) 
 		}
 	}()
 
-	written, conflicts, err := write_changes(ctx, connection, changes)
-	if err != nil {
+	result := save_result{}
+	if err := result.write_points(ctx, connection, changes.points); err != nil {
 		return save_result{}, err
 	}
-	if len(conflicts) > 0 && !skip_conflicts {
-		return save_result{conflicts: conflicts}, nil
+	if err := result.write_homes(ctx, connection, changes.homes); err != nil {
+		return save_result{}, err
+	}
+	if result.conflicts.count() > 0 && !skip_conflicts {
+		return save_result{conflicts: result.conflicts}, nil
 	}
 	if _, err := connection.ExecContext(ctx, "COMMIT"); err != nil {
 		return save_result{}, err
@@ -117,66 +121,186 @@ func try_save_changes(path string, changes []point_change, skip_conflicts bool) 
 	if err := errors.Join(connection.Close(), database.Close()); err != nil {
 		return save_result{}, err
 	}
-	fingerprint, err := fingerprint_file(path)
+	result.fingerprint, err = fingerprint_file(path)
 	if err != nil {
 		return save_result{}, err
 	}
-	return save_result{written: written, conflicts: conflicts, fingerprint: fingerprint}, nil
+	return result, nil
 }
 
-func write_changes(
-	ctx context.Context,
-	connection *sql.Conn,
-	changes []point_change,
-) (written []point_change, conflicts []point_change, err error) {
-	// Checking every value here means that a point can't be changed if it isn't
-	// the one the user was looking at.
-	update, err := connection.PrepareContext(ctx, `
-		UPDATE trkpt SET deleted = ?
-		WHERE id = ? AND device_id = ? AND time = ? AND lat = ? AND lon = ? AND (deleted != 0) = ?
-	`)
-	if err != nil {
-		return nil, nil, err
+// These only match a point if it is still the one that the user was looking at.
+const (
+	same_point = `
+		id = ? AND device_id = ? AND time = ? AND lat = ? AND lon = ? AND ele IS ? AND (deleted != 0) = ?
+	`
+	same_home = `
+		id = ? AND lat = ? AND lon = ? AND radius = ? AND name = ? AND prune_level = ?
+	`
+)
+
+func same_point_arguments(point trkpt) []any {
+	return []any{
+		point.id, point.device_id, point.time, point.lat, point.lon, point.ele, bit(point.deleted != 0),
 	}
-	defer update.Close()
-	find, err := connection.PrepareContext(ctx, `
-		SELECT count(*) FROM trkpt
-		WHERE id = ? AND device_id = ? AND time = ? AND lat = ? AND lon = ? AND (deleted != 0) = ?
-	`)
+}
+
+func same_home_arguments(home homepoint) []any {
+	return []any{home.id, home.lat, home.lon, home.radius, home.name, home.prune_level}
+}
+
+func (result *save_result) write_points(ctx context.Context, connection *sql.Conn, changes []point_change) error {
+	if len(changes) == 0 {
+		return nil
+	}
+	// Erasing doesn't touch anything else about a point.
+	set_deleted, err := connection.PrepareContext(ctx, "UPDATE trkpt SET deleted = ? WHERE "+same_point)
 	if err != nil {
-		return nil, nil, err
+		return err
+	}
+	defer set_deleted.Close()
+	set_position, err := connection.PrepareContext(
+		ctx, "UPDATE trkpt SET lat = ?, lon = ?, ele = ?, deleted = ? WHERE "+same_point,
+	)
+	if err != nil {
+		return err
+	}
+	defer set_position.Close()
+	find, err := connection.PrepareContext(ctx, "SELECT count(*) FROM trkpt WHERE "+same_point)
+	if err != nil {
+		return err
 	}
 	defer find.Close()
 
 	for _, change := range changes {
-		point := change.point
-		result, err := update.ExecContext(
-			ctx, bit(change.deleted),
-			point.id, point.device_id, point.time, point.lat, point.lon, bit(change.was_deleted),
-		)
-		if err != nil {
-			return nil, nil, err
+		if change.was == nil {
+			if err := result.add_point(ctx, connection, change); err != nil {
+				return err
+			}
+			continue
 		}
-		affected, err := result.RowsAffected()
+
+		now := change.now
+		var updated sql.Result
+		if now.lat == change.was.lat && now.lon == change.was.lon && now.ele == change.was.ele {
+			arguments := append([]any{bit(now.deleted != 0)}, same_point_arguments(*change.was)...)
+			updated, err = set_deleted.ExecContext(ctx, arguments...)
+		} else {
+			arguments := append([]any{now.lat, now.lon, now.ele, bit(now.deleted != 0)}, same_point_arguments(*change.was)...)
+			updated, err = set_position.ExecContext(ctx, arguments...)
+		}
 		if err != nil {
-			return nil, nil, err
+			return err
+		}
+		affected, err := updated.RowsAffected()
+		if err != nil {
+			return err
 		}
 		if affected == 0 {
 			// It's fine if someone else has already made the same change.
-			err := find.QueryRowContext(
-				ctx, point.id, point.device_id, point.time, point.lat, point.lon, bit(change.deleted),
-			).Scan(&affected)
-			if err != nil {
-				return nil, nil, err
+			if err := find.QueryRowContext(ctx, same_point_arguments(now)...).Scan(&affected); err != nil {
+				return err
 			}
 		}
 		if affected == 1 {
-			written = append(written, change)
+			result.written.points = append(result.written.points, change)
 		} else {
-			conflicts = append(conflicts, change)
+			result.conflicts.points = append(result.conflicts.points, change)
 		}
 	}
-	return written, conflicts, nil
+	return nil
+}
+
+// add_point finds a time that no other point from the device has. The ones that
+// the editor doesn't show, because they aren't accurate enough, count too.
+func (result *save_result) add_point(ctx context.Context, connection *sql.Conn, change point_change) error {
+	point := change.now
+	for attempt := range int64(2000) {
+		// Alternate between later and earlier times.
+		moment := point.time + (attempt+1)/2
+		if attempt%2 == 0 {
+			moment = point.time - attempt/2
+		}
+		inserted, err := connection.ExecContext(
+			ctx,
+			`
+			INSERT OR IGNORE INTO trkpt(device_id, time, lat, lon, provider, accuracy, ele, sat, deleted)
+			VALUES(?, ?, ?, ?, ?, ?, ?, ?, 0)
+			`,
+			point.device_id, moment, point.lat, point.lon, point.provider, point.accuracy, point.ele, point.sat,
+		)
+		if err != nil {
+			return err
+		}
+		affected, err := inserted.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if affected == 0 {
+			continue
+		}
+		id, err := inserted.LastInsertId()
+		if err != nil {
+			return err
+		}
+		result.written.points = append(result.written.points, change)
+		result.new_points = append(result.new_points, saved_point{old_id: point.id, id: id, time: moment})
+		return nil
+	}
+	result.conflicts.points = append(result.conflicts.points, change)
+	return nil
+}
+
+func (result *save_result) write_homes(ctx context.Context, connection *sql.Conn, changes []home_change) error {
+	for _, change := range changes {
+		var query string
+		var arguments []any
+		switch {
+		case change.was == nil:
+			query = "INSERT OR IGNORE INTO homepoints(id, lat, lon, radius, name, prune_level) VALUES(?, ?, ?, ?, ?, ?)"
+			arguments = same_home_arguments(*change.now)
+		case change.now == nil:
+			query = "DELETE FROM homepoints WHERE " + same_home
+			arguments = same_home_arguments(*change.was)
+		default:
+			query = "UPDATE homepoints SET lat = ?, lon = ?, radius = ?, name = ?, prune_level = ? WHERE " + same_home
+			arguments = append(same_home_arguments(*change.now)[1:], same_home_arguments(*change.was)...)
+		}
+		updated, err := connection.ExecContext(ctx, query, arguments...)
+		if err != nil {
+			return err
+		}
+		affected, err := updated.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if affected == 0 {
+			affected, err = is_home_already(ctx, connection, change)
+			if err != nil {
+				return err
+			}
+		}
+		if affected == 1 {
+			result.written.homes = append(result.written.homes, change)
+		} else {
+			result.conflicts.homes = append(result.conflicts.homes, change)
+		}
+	}
+	return nil
+}
+
+// is_home_already returns 1 if someone else has already made the same change.
+func is_home_already(ctx context.Context, connection *sql.Conn, change home_change) (int64, error) {
+	var count int64
+	if change.now == nil {
+		err := connection.QueryRowContext(
+			ctx, "SELECT count(*) FROM homepoints WHERE id = ?", change.was.id,
+		).Scan(&count)
+		return 1 - count, err
+	}
+	err := connection.QueryRowContext(
+		ctx, "SELECT count(*) FROM homepoints WHERE "+same_home, same_home_arguments(*change.now)...,
+	).Scan(&count)
+	return count, err
 }
 
 func bit(value bool) int64 {

@@ -293,18 +293,16 @@ func (gui *editor) handle_result(result *load_result) {
 	} else if was_changed {
 		// Another program has written to the file. What was just read is up to
 		// date, but nothing from before is.
-		clear(gui.edits.saved)
+		gui.edits.forget_saved()
 		gui.visits = visits_panel{alone: -1}
 		gui.density.start(result.view.path)
-		for _, change := range gui.edits.unsaved() {
-			gui.adjust_density(change)
-		}
+		gui.adjust_density_for_unsaved()
 	}
 	gui.update_devices(result.view.device_ids)
 	if gui.wanted == nil {
 		gui.times = result.view.times
 	}
-	gui.view.homepoints = result.view.homepoints
+	gui.refresh_homepoints()
 	if result.view.area != nil {
 		gui.receive_visits(result.view)
 		gui.timeline.show(gui.times)
@@ -346,14 +344,23 @@ func (gui *editor) refresh_shown() {
 	gui.view.searched_area = nil
 	if gui.current != nil {
 		gui.view.searched_area = gui.current.area
-		for index, track := range gui.current.tracks {
-			if !gui.devices[track.device_index].is_visible {
+		for device_index, device := range gui.devices {
+			if !device.is_visible {
 				continue
 			}
-			if gui.is_here() {
-				track.points = gui.visits.visible_points(index, track.points)
+			track := device_track{device_id: device.device_id, device_index: device_index}
+			for index, loaded := range gui.current.tracks {
+				if loaded.device_index != device_index {
+					continue
+				}
+				track.points = loaded.points
+				if gui.is_here() {
+					track.points = gui.visits.visible_points(index, track.points)
+				}
 			}
-			remaining, erased_points := gui.edits.split(filter_times(track.points, gui.times))
+			track.points = filter_times(track.points, gui.times)
+			track.points = with_added(track.points, gui.visible_added(device.device_id))
+			remaining, erased_points := gui.edits.split(track.points)
 			if len(erased_points) > 0 {
 				track.points = erased_points
 				erased = append(erased, track)
@@ -368,9 +375,38 @@ func (gui *editor) refresh_shown() {
 	gui.notice = ""
 	gui.view.tracks.set_tracks(gui.shown)
 	gui.set_erased(erased)
-	if selected := gui.view.selected_point; selected != nil && !gui.is_shown(*selected) {
+	if selected := gui.view.selected_point; selected != nil {
 		gui.view.selected_point = nil
+		if point, ok := gui.find_shown(selected.device_id, selected.time); ok {
+			gui.view.selected_point = &point
+		}
 	}
+}
+
+// visible_added returns the added points that should be showing, including ones
+// that have been erased again.
+func (gui *editor) visible_added(device_id string) []trkpt {
+	var visible []trkpt
+	for _, point := range gui.edits.added_points(device_id) {
+		if gui.times.contains(point.time) && (!gui.is_here() || gui.visits.is_visible_at(device_id, point.time)) {
+			visible = append(visible, point)
+		}
+	}
+	return visible
+}
+
+// find_shown returns a point as it is now, if it is on the map.
+func (gui *editor) find_shown(device_id string, moment int64) (trkpt, bool) {
+	for _, track := range gui.shown {
+		if track.device_id != device_id {
+			continue
+		}
+		found := filter_times(track.points, time_range{start: moment, end: moment + 1})
+		if len(found) > 0 {
+			return found[0], true
+		}
+	}
+	return trkpt{}, false
 }
 
 func (gui *editor) set_erased(tracks []device_track) {
@@ -391,16 +427,6 @@ func (gui *editor) has_remaining(tracks []device_track) bool {
 			if !gui.edits.is_deleted(&track.points[index]) {
 				return true
 			}
-		}
-	}
-	return false
-}
-
-func (gui *editor) is_shown(point trkpt) bool {
-	for _, track := range gui.shown {
-		if track.device_id == point.device_id {
-			found := filter_times(track.points, time_range{start: point.time, end: point.time + 1})
-			return len(found) > 0
 		}
 	}
 	return false

@@ -5,6 +5,7 @@ import (
 	"image"
 	"math"
 	"path/filepath"
+	"strings"
 
 	"gioui.org/io/key"
 	"gioui.org/layout"
@@ -91,35 +92,53 @@ func (gui *editor) end_stroke(is_finished bool) {
 	if !is_finished || current == nil || len(current.points) == 0 {
 		return
 	}
-	step := edit_step{points: current.points, deleted: current.deleted}
-	gui.edits.add(step)
-	gui.after_edit(step.points, step.deleted)
+	gui.make_edit(set_deleted(current.points, current.deleted))
 }
 
-// after_edit updates everything that depends on which points are erased.
-func (gui *editor) after_edit(points []trkpt, deleted bool) {
-	direction := int32(1)
-	if deleted {
-		direction = -1
+func (gui *editor) make_edit(step edit_step) {
+	if step.is_empty() {
+		return
 	}
-	gui.density.adjust(points, direction)
+	gui.edits.add(step)
+	gui.after_edit(step)
+}
+
+// after_edit updates everything that depends on what was edited.
+func (gui *editor) after_edit(step edit_step) {
+	var erased, restored []trkpt
+	for _, edit := range step.points {
+		was_deleted, is_deleted := edit.before.deleted != 0, edit.after.deleted != 0
+		switch {
+		case !was_deleted && is_deleted:
+			erased = append(erased, edit.after)
+		case was_deleted && !is_deleted:
+			restored = append(restored, edit.after)
+		}
+	}
+	gui.density.adjust(erased, -1)
+	gui.density.adjust(restored, 1)
 	gui.problem = ""
-	gui.count_visits()
-	gui.refresh_shown()
+	if len(step.homes) > 0 {
+		gui.refresh_homepoints()
+	}
+	if len(step.points) > 0 {
+		gui.count_visits()
+		gui.refresh_shown()
+	}
 	gui.update_title()
 }
 
 func (gui *editor) undo() {
 	gui.view.end_stroke(false)
 	if step, ok := gui.edits.undo(); ok {
-		gui.after_edit(step.points, !step.deleted)
+		gui.after_edit(step)
 	}
 }
 
 func (gui *editor) redo() {
 	gui.view.end_stroke(false)
 	if step, ok := gui.edits.redo(); ok {
-		gui.after_edit(step.points, step.deleted)
+		gui.after_edit(step)
 	}
 }
 
@@ -134,6 +153,11 @@ func (gui *editor) count_visits() {
 		value.count = 0
 		for position := range points {
 			if !gui.edits.is_deleted(&points[position]) {
+				value.count++
+			}
+		}
+		for _, point := range gui.edits.added_points(value.device_id) {
+			if point.deleted == 0 && value.contains(point.time) && !has_time(points, point.time) {
 				value.count++
 			}
 		}
@@ -173,7 +197,7 @@ func (gui *editor) save(skip_conflicts bool, afterwards func()) {
 	changes := gui.edits.unsaved()
 	gui.run_in_background(func() func() {
 		result := save_changes(path, changes, skip_conflicts)
-		return func() { gui.finish_save(result, len(changes), afterwards) }
+		return func() { gui.finish_save(result, changes.count(), afterwards) }
 	})
 }
 
@@ -186,13 +210,13 @@ func (gui *editor) finish_save(result save_result, total int, afterwards func())
 		return
 	}
 
-	if len(result.conflicts) > 0 && len(result.written) == 0 && result.fingerprint == (file_fingerprint{}) {
+	if result.conflicts.count() > 0 && result.written.count() == 0 && result.fingerprint == (file_fingerprint{}) {
 		// Nothing has been written.
-		remaining := total - len(result.conflicts)
+		remaining := total - result.conflicts.count()
 		if remaining == 0 {
 			gui.problem = fmt.Sprintf(
 				"Nothing was saved, because %s changed in the database since you opened it.",
-				were_changed(len(result.conflicts)),
+				describe_conflicts(result.conflicts),
 			)
 			return
 		}
@@ -200,7 +224,7 @@ func (gui *editor) finish_save(result save_result, total int, afterwards func())
 			message: fmt.Sprintf(
 				"%s changed in the database since you opened it, so edits to them can't be saved. "+
 					"Do you want to save the other %s?",
-				were_changed(len(result.conflicts)), format_changes(remaining),
+				describe_conflicts(result.conflicts), format_changes(remaining),
 			),
 			yes: "Save the others",
 		}, func(answer prompt_answer) {
@@ -216,33 +240,38 @@ func (gui *editor) finish_save(result save_result, total int, afterwards func())
 	if gui.density.snapshot().loading {
 		gui.density.start(gui.current.path)
 	}
-	gui.edits.mark_saved(result.written)
+	gui.edits.mark_saved(result.written, result.new_points)
 	gui.edits.forget(result.conflicts)
 	gui.fingerprint = result.fingerprint
-	if len(result.conflicts) > 0 {
+	if result.conflicts.count() > 0 {
 		gui.reload()
 	}
 	if gui.density.snapshot().loading {
-		for _, change := range gui.edits.unsaved() {
-			gui.adjust_density(change)
-		}
+		gui.adjust_density_for_unsaved()
 	}
 	gui.count_visits()
+	gui.refresh_homepoints()
 	gui.refresh_shown()
 	gui.update_title()
-	gui.notice = "Saved " + format_changes(len(result.written))
+	gui.notice = "Saved " + format_changes(result.written.count())
 	afterwards()
 	if waiting != nil {
 		waiting()
 	}
 }
 
-func (gui *editor) adjust_density(change point_change) {
-	direction := int32(1)
-	if change.deleted {
-		direction = -1
+// adjust_density_for_unsaved is for after the points in the database have been
+// counted again.
+func (gui *editor) adjust_density_for_unsaved() {
+	for _, change := range gui.edits.unsaved().points {
+		was_deleted := change.was == nil || change.was.deleted != 0
+		switch is_deleted := change.now.deleted != 0; {
+		case was_deleted && !is_deleted:
+			gui.density.adjust([]trkpt{change.now}, 1)
+		case !was_deleted && is_deleted:
+			gui.density.adjust([]trkpt{change.now}, -1)
+		}
 	}
-	gui.density.adjust([]trkpt{change.point}, direction)
 }
 
 // reload reads what is showing again, for when it's out of date.
@@ -258,11 +287,22 @@ func format_changes(count int) string {
 	return format_count(count) + " changes"
 }
 
-func were_changed(count int) string {
-	if count == 1 {
-		return "1 point was"
+// describe_conflicts is the beginning of a sentence, such as "2 points were".
+func describe_conflicts(conflicts change_set) string {
+	var parts []string
+	if count := len(conflicts.points); count > 0 {
+		parts = append(parts, format_points(count))
 	}
-	return format_count(count) + " points were"
+	if count := len(conflicts.homes); count == 1 {
+		parts = append(parts, "1 homepoint")
+	} else if count > 1 {
+		parts = append(parts, format_count(count)+" homepoints")
+	}
+	verb := " were"
+	if conflicts.count() == 1 {
+		verb = " was"
+	}
+	return strings.Join(parts, " and ") + verb
 }
 
 // confirm_unsaved asks about unsaved changes before doing something that would

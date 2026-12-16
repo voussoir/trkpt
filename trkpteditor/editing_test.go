@@ -638,11 +638,11 @@ func TestSavingManyPointsIsFast(t *testing.T) {
 		t.Fatal(err)
 	}
 	log := new_edit_log()
-	log.add(edit_step{points: points, deleted: true})
+	log.add(set_deleted(points, true))
 	began := time.Now()
 	result := save_changes(path, log.unsaved(), false)
-	if result.err != nil || len(result.written) != 20000 {
-		t.Fatalf("wrote %d points, %v", len(result.written), result.err)
+	if result.err != nil || result.written.count() != 20000 {
+		t.Fatalf("wrote %d points, %v", result.written.count(), result.err)
 	}
 	if taken := time.Since(began); taken > 20*time.Second {
 		t.Errorf("saving 20,000 points took %v", taken)
