@@ -51,6 +51,8 @@ Panels start docked: Days, Visits and Homepoints as tabs on the left, Details on
 
 Each panel's position, size and docked state are remembered. If the main window gets smaller, floating panels are moved to stay inside it. Clicks and brush strokes on a panel don't reach the map underneath.
 
+The main window's position, size and maximized state are remembered too. Gio can't set a window's position, so `window_windows.go` and `window_darwin.m` use each system's own functions. A window that would be off the screen is moved back onto it. On a Mac, full screen isn't remembered, only the window's size from before it.
+
 Panels can't leave the main window. Gio supports several windows but can't set their positions, so separate windows would need extra code for each platform.
 
 ### Timeline panel

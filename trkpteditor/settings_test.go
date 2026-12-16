@@ -125,3 +125,62 @@ func TestSettingsFromBeforeTheTimelineWasAPanel(t *testing.T) {
 		}
 	}
 }
+
+func TestTheWindowIsRemembered(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "folder", "settings.json")
+	first := window_state{X: -1500, Y: 40, Width: 900, Height: 700, IsMaximized: true}
+	file := &settings_file{path: path}
+	// There are no settings yet.
+	file.save_window(first)
+	if loaded := load_settings(path); loaded == nil || loaded.Window == nil || *loaded.Window != first {
+		t.Fatalf("loaded %+v", loaded)
+	}
+
+	// Saving either of them must keep the other.
+	tester := new_editor_tester(t)
+	usual := tester.gui.current_settings()
+	tester.gui.apply_settings(load_settings(path))
+	if !reflect.DeepEqual(tester.gui.current_settings(), usual) {
+		t.Error("a file with only the window lost the panels")
+	}
+	current := tester.gui.current_settings()
+	current.BrushRadius = 99
+	file.save(current)
+	if loaded := load_settings(path); loaded.Window == nil || *loaded.Window != first || loaded.BrushRadius != 99 {
+		t.Errorf("saving the settings left %+v", loaded)
+	}
+	second := window_state{X: 10, Y: 20, Width: 800, Height: 600}
+	file.save_window(second)
+	if loaded := load_settings(path); *loaded.Window != second || loaded.BrushRadius != 99 {
+		t.Errorf("saving the window left %+v", loaded)
+	}
+
+	// A file that can't be read is left alone.
+	if err := os.WriteFile(path, []byte("{ not json"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	file.save_window(first)
+	if data, _ := os.ReadFile(path); string(data) != "{ not json" {
+		t.Errorf("the damaged file became %s", data)
+	}
+}
+
+func TestSensibleWindows(t *testing.T) {
+	var missing *window_state
+	if missing.is_sensible() {
+		t.Error("a missing window is sensible")
+	}
+	for _, example := range []struct {
+		state window_state
+		want  bool
+	}{
+		{window_state{X: -1920, Y: -300, Width: 1200, Height: 800}, true},
+		{window_state{}, false},
+		{window_state{Width: 1200, Height: -800}, false},
+		{window_state{X: 1 << 40, Width: 1200, Height: 800}, false},
+	} {
+		if example.state.is_sensible() != example.want {
+			t.Errorf("%+v is sensible is %v", example.state, !example.want)
+		}
+	}
+}

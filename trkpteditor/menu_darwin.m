@@ -2,6 +2,7 @@
 #import <objc/runtime.h>
 
 #include "_cgo_export.h"
+#include "window_darwin.h"
 
 @interface TrkpteditorMenuTarget : NSObject
 - (void)choose:(NSMenuItem *)sender;
@@ -88,6 +89,7 @@ void trkpteditor_set_unsaved(int unsaved) {
 
 static NSApplicationTerminateReply should_terminate(id self, SEL command, NSApplication *sender) {
 	if (!has_unsaved) {
+		trkpteditor_report_window();
 		return NSTerminateNow;
 	}
 	// Ask first. The program closes itself afterwards.

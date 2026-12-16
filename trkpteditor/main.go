@@ -36,15 +36,20 @@ func main() {
 }
 
 func run(path string) error {
+	file := &settings_file{path: default_settings_path()}
+	saved := load_settings(file.path)
+	if saved != nil {
+		file.window = saved.Window
+	}
+
 	window := new(app.Window)
 	window.Option(
 		app.Title(program_name),
 		app.Size(1200, 800),
 		app.MinSize(480, 320),
 	)
+	window.Option(window_options(file.window)...)
 
-	settings_path := default_settings_path()
-	saved := load_settings(settings_path)
 	tile_url := default_tile_url
 	if saved != nil && saved.TileURL != "" {
 		tile_url = saved.TileURL
@@ -59,16 +64,11 @@ func run(path string) error {
 
 	gui := new_editor(new_map_view(tiles, shaper), source, density, shaper)
 	gui.apply_settings(saved)
-	gui.save_settings = func(current settings) {
-		if settings_path == "" {
-			return
-		}
-		if err := save_settings(settings_path, current); err != nil {
-			log.Printf("Saving the settings: %v", err)
-		}
-	}
+	gui.save_settings = file.save
 	gui.quit = func() { window.Perform(system.ActionClose) }
 	menu_bar := new_native_menu(window)
+	menu_bar.saved_window = file.window
+	menu_bar.save_window = file.save_window
 	gui.set_title = menu_bar.set_title
 	gui.set_menu_enabled = menu_bar.set_enabled
 	gui.set_menu_checked = menu_bar.set_checked

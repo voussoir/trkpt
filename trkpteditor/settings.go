@@ -7,6 +7,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"sync"
 )
 
 // settings are what the program remembers between runs.
@@ -22,6 +23,8 @@ type settings struct {
 	RightDock    saved_dock               `json:"right_dock"`
 	BottomDock   saved_dock               `json:"bottom_dock"`
 	Floating     []panel_id               `json:"floating"`
+	// This is only in the file, and not in current_settings.
+	Window *window_state `json:"window,omitempty"`
 }
 
 type saved_dock struct {
@@ -86,6 +89,52 @@ func save_settings(path string, current settings) error {
 		return err
 	}
 	return os.Rename(temporary.Name(), path)
+}
+
+// A settings_file can be used from any thread. The window is kept separately from
+// the other settings, because it is saved by the window's own thread.
+type settings_file struct {
+	// Empty if there is nowhere to keep settings.
+	path   string
+	mutex  sync.Mutex
+	window *window_state
+}
+
+func (file *settings_file) save(current settings) {
+	file.mutex.Lock()
+	defer file.mutex.Unlock()
+	current.Window = file.window
+	file.write(current)
+}
+
+// save_window leaves the rest of the file as it is.
+func (file *settings_file) save_window(window window_state) {
+	file.mutex.Lock()
+	defer file.mutex.Unlock()
+	if !window.is_sensible() || (file.window != nil && *file.window == window) {
+		return
+	}
+	file.window = &window
+	current := load_settings(file.path)
+	if current == nil {
+		if _, err := os.Stat(file.path); err == nil {
+			// It might have a mistake from being edited by hand. Closing the window
+			// shouldn't be what destroys it.
+			return
+		}
+		current = &settings{}
+	}
+	current.Window = file.window
+	file.write(*current)
+}
+
+func (file *settings_file) write(current settings) {
+	if file.path == "" {
+		return
+	}
+	if err := save_settings(file.path, current); err != nil {
+		log.Printf("Saving the settings: %v", err)
+	}
 }
 
 func (gui *editor) current_settings() settings {

@@ -17,6 +17,7 @@ const (
 // Other platforms have no native menu bar here, but the shortcuts still work.
 type native_menu struct {
 	menu_queue
+	window_memory
 	window *app.Window
 }
 

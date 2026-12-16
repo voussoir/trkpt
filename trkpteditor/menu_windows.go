@@ -59,12 +59,14 @@ var (
 	menu_wndproc_callback = syscall.NewCallback(menu_wndproc)
 	menu_original_wndproc uintptr
 	menu_window_queue     *menu_queue
+	menu_save_window      func(window_state)
 	// The contents of the next popup menu.
 	popup_items = make(chan []menu_item, 1)
 )
 
 type native_menu struct {
 	menu_queue
+	window_memory
 	window  *app.Window
 	hwnd    uintptr
 	bar     uintptr
@@ -97,7 +99,11 @@ func (bar *native_menu) handle_event(received event.Event) {
 	}
 	bar.hwnd = view.HWND
 	menu_window_queue = &bar.menu_queue
-	bar.window.Run(bar.install)
+	menu_save_window = bar.save_window
+	bar.window.Run(func() {
+		bar.install()
+		restore_window(bar.hwnd, bar.saved_window)
+	})
 }
 
 // install must be called on the window's own thread.
@@ -266,6 +272,13 @@ func menu_wndproc(hwnd uintptr, message uintptr, wparam uintptr, lparam uintptr)
 		// Gio keeps F10 for itself, but it should open the menu bar.
 		result, _, _ := def_window_proc.Call(hwnd, message, wparam, lparam)
 		return result
+	}
+	if message == wm_close || (message == wm_endsession && wparam != 0) {
+		// The window might stay open, if there are unsaved changes. Then this
+		// happens again later.
+		if state, ok := read_window(hwnd); ok {
+			menu_save_window(state)
+		}
 	}
 	result, _, _ := call_window_proc.Call(menu_original_wndproc, hwnd, message, wparam, lparam)
 	return result
