@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"gioui.org/io/event"
 	"gioui.org/io/key"
 	"gioui.org/layout"
 	"gioui.org/widget"
@@ -361,10 +362,14 @@ func (gui *editor) is_typing(gtx layout.Context) bool {
 }
 
 func (gui *editor) handle_tool_keys(gtx layout.Context) {
-	for {
-		received, ok := gtx.Event(
-			key.Filter{Name: key.NameSpace},
-			key.Filter{Name: key.NameEscape},
+	filters := []event.Filter{
+		key.Filter{Name: key.NameSpace},
+		key.Filter{Name: key.NameEscape},
+	}
+	if !gui.is_typing(gtx) {
+		// A key only goes to whichever asks for it first, so asking for these
+		// would keep them from the text field.
+		filters = append(filters,
 			key.Filter{Name: key.NameLeftArrow, Required: key.ModAlt},
 			key.Filter{Name: "M"},
 			key.Filter{Name: "E"},
@@ -376,6 +381,9 @@ func (gui *editor) handle_tool_keys(gtx layout.Context) {
 			key.Filter{Name: "["},
 			key.Filter{Name: "]"},
 		)
+	}
+	for {
+		received, ok := gtx.Event(filters...)
 		if !ok {
 			return
 		}

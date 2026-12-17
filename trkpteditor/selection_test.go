@@ -486,3 +486,32 @@ func TestSelectingAllOfATextField(t *testing.T) {
 		}
 	}
 }
+
+// The program uses these keys too, but a text field comes first.
+func TestEditingKeysInATextField(t *testing.T) {
+	tester := here_tester(t)
+	gui := tester.gui
+	left, _, y := tester.time_boxes()
+	tester.click(left+50, y)
+	field := &gui.timeline.start_field.editor
+	for _, example := range []struct {
+		name      key.Name
+		modifiers key.Modifiers
+		want      string
+		caret     int
+	}{
+		{key.NameDeleteBackward, 0, "abc de", 6},
+		{key.NameDeleteForward, 0, "abc def", 7},
+		{key.NameLeftArrow, key.ModShortcutAlt, "abc def", 4},
+	} {
+		field.SetText("abc def")
+		field.SetCaret(7, 7)
+		tester.frame()
+		tester.router.Queue(key.Event{Name: example.name, Modifiers: example.modifiers, State: key.Press})
+		tester.frame()
+		tester.frame()
+		if caret, _ := field.Selection(); field.Text() != example.want || caret != example.caret {
+			t.Errorf("after %s the text is %q with the caret at %d", example.name, field.Text(), caret)
+		}
+	}
+}
