@@ -24,6 +24,8 @@ type settings struct {
 	RightDock    saved_dock               `json:"right_dock"`
 	BottomDock   saved_dock               `json:"bottom_dock"`
 	Floating     []panel_id               `json:"floating"`
+	// The latest is first.
+	Recent []string `json:"recent,omitempty"`
 	// This is only in the file, and not in current_settings.
 	Window *window_state `json:"window,omitempty"`
 }
@@ -157,6 +159,7 @@ func (gui *editor) current_settings() settings {
 		LeftDock:       save_dock(&gui.panels.left),
 		RightDock:      save_dock(&gui.panels.right),
 		BottomDock:     save_dock(&gui.panels.bottom),
+		Recent:         slices.Clone(gui.recent),
 		Floating:       append([]panel_id{}, gui.panels.floating...),
 	}
 	for id, current_panel := range gui.panels.panels {
@@ -246,6 +249,8 @@ func (gui *editor) apply_settings(saved *settings) {
 		gui.view.brush_radius = saved.BrushRadius
 		gui.view.resize_brush(1)
 	}
+	gui.recent = slices.DeleteFunc(slices.Clone(saved.Recent), func(path string) bool { return path == "" })
+	gui.recent = gui.recent[:min(len(gui.recent), recent_limit)]
 	needs_arranging := saved.rename_old_panels()
 	for id, state := range saved.Panels {
 		if current, ok := gui.panels.panels[id]; ok && state.Width > 0 && state.Height > 0 {

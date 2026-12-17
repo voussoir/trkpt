@@ -23,6 +23,7 @@
 // Menu items don't keep their targets alive.
 static TrkpteditorMenuTarget *target;
 static NSMenu *current_menu;
+static NSMenu *recent_menu;
 
 // All of these must be called on the main thread.
 
@@ -41,6 +42,7 @@ static NSMenuItem *add_item(NSString *label, NSString *shortcut, int action) {
 	NSMenuItem *item = [current_menu addItemWithTitle:label action:@selector(choose:) keyEquivalent:shortcut];
 	item.target = target;
 	item.tag = action;
+	item.enabled = action != 0;
 	return item;
 }
 
@@ -56,6 +58,19 @@ void trkpteditor_menu_add_item(const char *label, const char *shortcut, int acti
 
 void trkpteditor_menu_add_separator(void) {
 	[current_menu addItem:[NSMenuItem separatorItem]];
+}
+
+void trkpteditor_menu_add_recent(const char *label) {
+	recent_menu = [[NSMenu alloc] initWithTitle:@(label)];
+	recent_menu.autoenablesItems = NO;
+	NSMenuItem *container = [current_menu addItemWithTitle:@(label) action:nil keyEquivalent:@""];
+	container.submenu = recent_menu;
+}
+
+// Items that are added after this replace the recent files.
+void trkpteditor_recent_begin(void) {
+	current_menu = recent_menu;
+	[recent_menu removeAllItems];
 }
 
 static void for_each_item(int action, void (^use)(NSMenuItem *)) {

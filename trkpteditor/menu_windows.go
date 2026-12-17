@@ -17,6 +17,7 @@ const (
 	menus_include_quit     = true
 
 	mf_string     = 0x0000
+	mf_byposition = 0x0400
 	mf_grayed     = 0x0001
 	mf_checked    = 0x0008
 	mf_popup      = 0x0010
@@ -45,6 +46,7 @@ var (
 	check_menu_item     = user32.NewProc("CheckMenuItem")
 	create_menu         = user32.NewProc("CreateMenu")
 	create_popup_menu   = user32.NewProc("CreatePopupMenu")
+	delete_menu         = user32.NewProc("DeleteMenu")
 	destroy_menu        = user32.NewProc("DestroyMenu")
 	get_cursor_position = user32.NewProc("GetCursorPos")
 	post_message        = user32.NewProc("PostMessageW")
@@ -73,6 +75,9 @@ type native_menu struct {
 	bar      uintptr
 	enabled  map[menu_action]bool
 	checked  map[menu_action]bool
+	// The Open Recent menu, and what is in it.
+	recent_menu uintptr
+	recent      []menu_item
 }
 
 func new_native_menu(window *app.Window) *native_menu {
@@ -93,6 +98,7 @@ func (bar *native_menu) handle_event(received event.Event) {
 		// The window has closed, and took its menus with it.
 		bar.hwnd = 0
 		bar.bar = 0
+		bar.recent_menu = 0
 		return
 	}
 	if bar.hwnd != 0 {
@@ -121,7 +127,7 @@ func (bar *native_menu) install() {
 			log.Printf("Creating the %s menu: %v", contents.title, err)
 			continue
 		}
-		append_menu_items(popup, contents.items)
+		bar.append_menu_items(popup, contents.items)
 		append_menu_text(handle, mf_string|mf_popup, popup, contents.title)
 	}
 
@@ -135,13 +141,40 @@ func (bar *native_menu) install() {
 	bar.bar = handle
 }
 
-func append_menu_items(handle uintptr, items []menu_item) {
-	for _, item := range items {
-		if item.is_separator() {
-			append_menu.Call(handle, mf_separator, 0, 0)
-			continue
+// set_recent replaces the contents of the Open Recent menu.
+func (bar *native_menu) set_recent(items []menu_item) {
+	bar.recent = items
+	if bar.bar == 0 || bar.recent_menu == 0 {
+		return
+	}
+	bar.window.Run(func() {
+		// This returns zero once there is nothing left.
+		for result := uintptr(1); result != 0; {
+			result, _, _ = delete_menu.Call(bar.recent_menu, 0, mf_byposition)
 		}
-		append_menu_text(handle, mf_string, uintptr(item.action), item.windows_label())
+		bar.append_menu_items(bar.recent_menu, items)
+	})
+}
+
+func (bar *native_menu) append_menu_items(handle uintptr, items []menu_item) {
+	for _, item := range items {
+		switch {
+		case item.is_separator():
+			append_menu.Call(handle, mf_separator, 0, 0)
+		case item.is_recent_menu:
+			popup, _, err := create_popup_menu.Call()
+			if popup == 0 {
+				log.Printf("Creating the %s menu: %v", item.label, err)
+				continue
+			}
+			bar.recent_menu = popup
+			bar.append_menu_items(popup, bar.recent)
+			append_menu_text(handle, mf_string|mf_popup, popup, item.label)
+		case item.is_disabled():
+			append_menu_text(handle, mf_string|mf_grayed, 0, item.label)
+		default:
+			append_menu_text(handle, mf_string, uintptr(item.action), item.windows_label())
+		}
 	}
 }
 
@@ -164,7 +197,7 @@ func show_popup(hwnd uintptr, items []menu_item) {
 		return
 	}
 	defer destroy_menu.Call(handle)
-	append_menu_items(handle, items)
+	new(native_menu).append_menu_items(handle, items)
 	var position struct{ x, y int32 }
 	get_cursor_position.Call(uintptr(unsafe.Pointer(&position)))
 	chosen, _, _ := track_popup_menu.Call(

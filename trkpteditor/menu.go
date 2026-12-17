@@ -49,6 +49,9 @@ const (
 	menu_isolate
 	menu_restore_points
 	menu_back
+	menu_open_recent
+	// There is one of these for each recent file, so nothing can come after it.
+	menu_recent_first
 )
 
 // menu_panels are the items that show and hide panels.
@@ -69,12 +72,19 @@ type menu_item struct {
 	shortcut key.Name
 	// Whether Shift is needed as well.
 	has_shift bool
+	// Whether this opens another menu. Its contents are given to set_recent.
+	is_recent_menu bool
 }
 
 // menu_separator is a line between items.
 var menu_separator = menu_item{}
 
 func (item menu_item) is_separator() bool {
+	return item == menu_separator
+}
+
+// is_disabled is for text that can't be chosen.
+func (item menu_item) is_disabled() bool {
 	return item.action == 0
 }
 
@@ -88,6 +98,7 @@ type menu struct {
 func application_menus(include_quit bool) []menu {
 	file := menu{title: "&File", items: []menu_item{
 		{action: menu_open, label: "&Open...", shortcut: "O"},
+		{action: menu_open_recent, label: "Open &Recent", is_recent_menu: true},
 		{action: menu_save, label: "&Save", shortcut: "S"},
 		{action: menu_export, label: "&Export to GPX...", shortcut: "E"},
 	}}
@@ -156,8 +167,13 @@ func (gui *editor) context_menu() []menu_item {
 	return []menu_item{{action: menu_add_homepoint, label: "Add &homepoint here"}}
 }
 
+// without_mnemonic is for Macs. Two & in a row are for showing one.
 func without_mnemonic(label string) string {
-	return strings.Replace(label, "&", "", 1)
+	parts := strings.Split(label, "&&")
+	for index := range parts {
+		parts[index] = strings.ReplaceAll(parts[index], "&", "")
+	}
+	return strings.Join(parts, "&")
 }
 
 // windows_label shows the shortcut at the right side of the menu.

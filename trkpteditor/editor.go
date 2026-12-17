@@ -56,6 +56,8 @@ type editor struct {
 	// do afterwards, which runs between frames.
 	run_in_background func(job func() func())
 	set_menu_enabled  func(menu_action, bool)
+	// set_recent changes what is in the Open Recent menu.
+	set_recent func([]menu_item)
 	// set_unsaved says whether quitting would lose anything.
 	set_unsaved func(bool)
 	// show_popup shows a menu at the mouse.
@@ -73,6 +75,9 @@ type editor struct {
 	times time_range
 	// The next range to load, once the loader is free.
 	wanted *wanted_times
+
+	// The files that were opened most recently, with the latest first.
+	recent []string
 
 	devices []*device_layer
 	// The tracks on the map, after leaving out everything that is hidden.
@@ -152,6 +157,7 @@ func new_editor(view *map_view, source *loader, density *density_index, shaper *
 		set_title:         func(string) {},
 		quit:              func() {},
 		set_unsaved:       func(bool) {},
+		set_recent:        func([]menu_item) {},
 		show_popup:        func([]menu_item) {},
 		ask:               func(prompt, func(prompt_answer)) {},
 		run_in_background: func(job func() func()) { job()() },
@@ -402,6 +408,7 @@ func (gui *editor) handle_result(result *load_result) {
 		gui.deselect()
 		gui.density.start(result.view.path)
 		gui.update_title()
+		gui.add_recent(result.view.path)
 	} else if was_changed {
 		// Another program has written to the file. What was just read is up to
 		// date, but nothing from before is.
@@ -679,6 +686,10 @@ func (gui *editor) handle_menu(action menu_action) {
 		} else {
 			gui.panels.show(id)
 		}
+		return
+	}
+	if action >= menu_recent_first {
+		gui.open_recent(int(action - menu_recent_first))
 		return
 	}
 	switch action {

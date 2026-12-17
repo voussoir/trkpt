@@ -34,6 +34,8 @@ func (bar *native_menu) set_checked(menu_action, bool) {}
 
 func (bar *native_menu) set_unsaved(bool) {}
 
+func (bar *native_menu) set_recent([]menu_item) {}
+
 // ask cancels, because there is nothing to ask with here.
 func (bar *native_menu) ask(question prompt) prompt_answer {
 	log.Print(question.message)

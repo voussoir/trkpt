@@ -10,6 +10,8 @@ package main
 void trkpteditor_menu_add(const char *title);
 void trkpteditor_menu_add_item(const char *label, const char *shortcut, int action);
 void trkpteditor_menu_add_separator(void);
+void trkpteditor_menu_add_recent(const char *label);
+void trkpteditor_recent_begin(void);
 void trkpteditor_menu_set_enabled(int action, int enabled);
 void trkpteditor_menu_set_checked(int action, int checked);
 void trkpteditor_watch_quit(int action);
@@ -50,6 +52,7 @@ type native_menu struct {
 	view      uintptr
 	enabled   map[menu_action]bool
 	checked   map[menu_action]bool
+	recent    []menu_item
 }
 
 func new_native_menu(window *app.Window) *native_menu {
@@ -79,6 +82,20 @@ func (bar *native_menu) handle_event(received event.Event) {
 			})
 			add_mac_items(contents.items)
 		}
+		C.trkpteditor_recent_begin()
+		add_mac_items(bar.recent)
+	})
+}
+
+// set_recent replaces the contents of the Open Recent menu.
+func (bar *native_menu) set_recent(items []menu_item) {
+	bar.recent = items
+	if !bar.installed {
+		return
+	}
+	bar.window.Run(func() {
+		C.trkpteditor_recent_begin()
+		add_mac_items(items)
 	})
 }
 
@@ -90,6 +107,10 @@ func add_mac_items(items []menu_item) {
 			continue
 		}
 		with_c_string(without_mnemonic(item.label), func(label *C.char) {
+			if item.is_recent_menu {
+				C.trkpteditor_menu_add_recent(label)
+				return
+			}
 			// An uppercase letter means that Shift is needed.
 			shortcut := strings.ToLower(string(item.shortcut))
 			if item.has_shift {

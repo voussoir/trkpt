@@ -33,7 +33,7 @@ Not included: importing GPX, recording, merging databases, upgrading database sc
 
 ## Layout
 
-- **Menu bar:** **File** contains Open, Save, Export to GPX and Quit. On a Mac, Quit is in the menu named after the program. **Edit** contains Undo, Redo and the tools. **View** shows or hides each panel and switches between light and dark. It also has Zoom in, Zoom out and Fit track.
+- **Menu bar:** **File** contains Open, Open Recent, Save, Export to GPX and Quit. Open Recent has the last five databases that were opened, with the latest first. Files that can't be found stay in the list, in case they're on a drive that isn't connected. On a Mac, Quit is in the menu named after the program. **Edit** contains Undo, Redo and the tools. **View** shows or hides each panel and switches between light and dark. It also has Zoom in, Zoom out and Fit track.
 - **Toolbar:** Back, then Undo, Redo and Save, then the tools: Select, the rectangle, the lasso, the restore brush and the eraser. After those, there's room for messages, such as the number of unsaved changes. The version number is at the right end. The size of the brush is shown over the map.
 - **Center:** the map.
 - **Panels:** Days, Tracks, Homepoints, Details and Timeline.
@@ -341,7 +341,7 @@ A crash loses unsaved edits. A crash during a save doesn't leave it half done, b
 - **Drawing:** start simply, by drawing every point in view. Points that land on the same pixel are skipped. Gio crashes if it's given too much at once, so very large drawings are spread over several frames.
 - **File dialogs:** `gioui.org/x/explorer`. Dropping files onto the window isn't planned, because Gio doesn't appear to support it.
 - **Panels:** Gio has no docking or floating panels, so these are our own code. Their positions are saved with the other settings.
-- **Saved files:** settings are in `%AppData%\trkpteditor\settings.json` on Windows and `~/Library/Application Support/trkpteditor/settings.json` on a Mac. Map tiles are cached in `%LocalAppData%\trkpteditor\tiles` and `~/Library/Caches/trkpteditor/tiles`. The cache can be deleted at any time, and has no size limit.
+- **Saved files:** settings, including the recent files and the position of the window, are in `%AppData%\trkpteditor\settings.json` on Windows and `~/Library/Application Support/trkpteditor/settings.json` on a Mac. Map tiles are cached in `%LocalAppData%\trkpteditor\tiles` and `~/Library/Caches/trkpteditor/tiles`. The cache can be deleted at any time, and has no size limit.
 - **Menus:** native menus on both platforms. Gio doesn't provide them, so `menu_windows.go` and `menu_darwin.m` attach them to Gio's window, and both use the list in `menu.go`. On a Mac, they're in the system menu bar. On Windows, the menu bar stays light in dark mode, because Windows has no official way to change it.
 - **Building:** run `compile.bat` on Windows or `compile.sh` on a Mac. Mac builds must be made on a Mac, because Gio needs cgo there.
 - **Icons:** after changing an icon in the Android app, run `go run ./tools/convert_icons`.
