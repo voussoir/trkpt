@@ -286,7 +286,7 @@ func TestToolKeys(t *testing.T) {
 	for _, example := range []struct {
 		name key.Name
 		want map_tool
-	}{{"E", tool_eraser}, {"R", tool_restore}, {"L", tool_lasso}, {"M", tool_rectangle}, {"S", tool_select}} {
+	}{{"E", tool_eraser}, {"R", tool_restore}, {"L", tool_lasso}, {"S", tool_select}} {
 		tester.press_key(example.name)
 		if view.tool != example.want {
 			t.Errorf("%s chose tool %d, want %d", example.name, view.tool, example.want)

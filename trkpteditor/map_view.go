@@ -84,7 +84,7 @@ type map_view struct {
 	// on_stroke_end is called when the button is released, or with false if the
 	// stroke should be abandoned.
 	on_stroke_end func(is_finished bool)
-	// begin_drag is asked when the map is pressed with the Select tool. If it returns
+	// begin_drag is asked when the map is pressed with Select or the lasso. If it returns
 	// true, continue_drag and end_drag follow, and the map doesn't move.
 	begin_drag        func(x float64, y float64) bool
 	continue_drag     func(x float64, y float64)
@@ -92,7 +92,7 @@ type map_view struct {
 	is_object_dragged bool
 	// Where the lines will be when a dragged point is dropped.
 	preview [][]trkpt
-	// The outline that is being drawn with the lasso or the rectangle.
+	// The outline that is being drawn with Select or the lasso.
 	outline []world_point
 	// Where that began. Until the mouse moves, it could be a click instead.
 	outline_start    f32.Point
@@ -130,8 +130,7 @@ type map_view struct {
 	drag_pointer  pointer.ID
 	drag_position f32.Point
 	drag_distance float64
-	// Whether this could still turn out to be a click.
-	is_click       bool
+	// Whether this could still turn out to be a click with the right button.
 	is_right_click bool
 
 	last_press_time     time.Duration
@@ -216,9 +215,9 @@ func (view *map_view) layout(gtx layout.Context) layout.Dimensions {
 	return layout.Dimensions{Size: size}
 }
 
-// shows_erased is whether erased points can be seen. Only some tools are for them.
+// shows_erased is whether erased points can be seen. Only one tool is for them.
 func (view *map_view) shows_erased() bool {
-	return view.tool == tool_restore || view.tool.chooses_points()
+	return view.tool == tool_restore
 }
 
 func (view *map_view) handle_buttons(gtx layout.Context) {
@@ -278,23 +277,25 @@ func (view *map_view) handle_pointer(gtx layout.Context) {
 				view.begin_stroke(moved.Position)
 				continue
 			}
-			if moved.Buttons == pointer.ButtonPrimary && view.is_lasso_ready() {
+			if moved.Buttons == pointer.ButtonPrimary && view.is_outline_ready() {
 				view.drag_pointer = moved.PointerID
 				view.is_adding = moved.Modifiers.Contain(key.ModShift)
+				// Clicking with Shift adds to the selection, so that doesn't drag it.
+				if !view.is_adding && view.begin_drag(float64(moved.Position.X), float64(moved.Position.Y)) {
+					view.is_object_dragged = true
+					view.can_double_click = false
+					continue
+				}
+				if view.tool == tool_select {
+					view.handle_double_click(gtx, moved)
+				}
 				view.outline = []world_point{view.camera.world_from_screen(float64(moved.Position.X), float64(moved.Position.Y))}
 				view.outline_start = moved.Position
 				view.is_outline_moved = false
 				continue
 			}
-			// Clicking with Shift adds to the selection, so that doesn't drag it.
-			if moved.Buttons == pointer.ButtonPrimary && !view.is_space_held && !moved.Modifiers.Contain(key.ModShift) &&
-				view.begin_drag(float64(moved.Position.X), float64(moved.Position.Y)) {
-				view.drag_pointer = moved.PointerID
-				view.is_object_dragged = true
-				view.can_double_click = false
-				continue
-			}
-			// The right and middle buttons move the map with any tool.
+			// The right and middle buttons move the map with any tool, and so does the
+			// left button while the space bar is held.
 			switch moved.Buttons {
 			case pointer.ButtonPrimary, pointer.ButtonSecondary, pointer.ButtonTertiary:
 			default:
@@ -302,14 +303,10 @@ func (view *map_view) handle_pointer(gtx layout.Context) {
 				continue
 			}
 			view.dragging = true
-			view.is_click = moved.Buttons == pointer.ButtonPrimary && view.tool == tool_select
 			view.is_right_click = moved.Buttons == pointer.ButtonSecondary
 			view.drag_pointer = moved.PointerID
 			view.drag_position = moved.Position
 			view.drag_distance = 0
-			if view.is_click {
-				view.handle_double_click(gtx, moved)
-			}
 
 		case pointer.Drag:
 			if view.is_stroking && moved.PointerID == view.drag_pointer {
@@ -345,13 +342,9 @@ func (view *map_view) handle_pointer(gtx layout.Context) {
 				view.stop_dragging(moved.Kind == pointer.Release)
 				continue
 			}
-			if view.dragging && moved.Kind == pointer.Release &&
+			if view.dragging && view.is_right_click && moved.Kind == pointer.Release &&
 				view.drag_distance <= float64(gtx.Dp(click_distance_dp)) {
-				if view.is_click {
-					view.on_click(float64(moved.Position.X), float64(moved.Position.Y), moved.Modifiers.Contain(key.ModShift))
-				} else if view.is_right_click {
-					view.on_right_click(float64(moved.Position.X), float64(moved.Position.Y))
-				}
+				view.on_right_click(float64(moved.Position.X), float64(moved.Position.Y))
 			}
 			view.dragging = false
 		}

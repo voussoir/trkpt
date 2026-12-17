@@ -3,7 +3,6 @@ package main
 import (
 	"database/sql"
 	"reflect"
-	"strings"
 	"testing"
 	"time"
 
@@ -77,10 +76,10 @@ func TestDraggingAPoint(t *testing.T) {
 	path := gui.current.path
 	center := gui.view.camera.center
 
-	// Dragging a point that isn't selected moves the map, as a safety measure.
+	// Dragging a point that isn't selected draws a rectangle, as a safety measure.
 	from := tester.on_map(40.0002, 10)
 	tester.drag(from, from.Add(f32.Pt(40, 0)))
-	if gui.view.camera.center == center || gui.has_unsaved() {
+	if gui.view.camera.center != center || gui.has_unsaved() {
 		t.Fatal("a point that wasn't selected was dragged")
 	}
 
@@ -159,12 +158,8 @@ func TestInterpolating(t *testing.T) {
 	gui := tester.gui
 	path := gui.current.path
 	tester.select_point(t, 40.0002, 10)
+	tester.shift_click(tester.on_map(40.0001, 10))
 	gui.handle_menu(menu_interpolate)
-	if gui.pairing == nil {
-		t.Fatal("not waiting for another point")
-	}
-	second := tester.on_map(40.0001, 10)
-	tester.click(second.X, second.Y)
 	expect_shown(t, gui, 4, 2)
 	added, ok := gui.selection.only_point()
 	if !ok || added.time != december(1, 9, 2).UnixMilli() || !close_to(added.lat, 40.00015, 1e-9) || added.id >= 0 {
@@ -262,25 +257,26 @@ func TestInterpolatingAvoidsUsedTimes(t *testing.T) {
 	}
 }
 
-func TestPairingNeedsTheSameDevice(t *testing.T) {
+func TestConnectingNeedsSeveralPointsFromOneDevice(t *testing.T) {
 	tester := here_tester(t)
 	gui := tester.gui
+	expect_neither := func(when string) {
+		t.Helper()
+		for _, action := range []menu_action{menu_interpolate, menu_straighten} {
+			if gui.has_action(action) {
+				t.Errorf("%s: the actions are %v", when, gui.selection_actions())
+			}
+			gui.handle_menu(action)
+		}
+		if gui.has_unsaved() {
+			t.Errorf("%s: something was changed", when)
+		}
+	}
 	tester.select_point(t, 40.0002, 10)
-	gui.handle_menu(menu_interpolate)
-	other := tester.on_map(40, 10)
-	tester.click(other.X, other.Y)
-	if gui.has_unsaved() || !strings.Contains(gui.problem, "same device") || gui.pairing == nil {
-		t.Errorf("the problem is %q", gui.problem)
-	}
-	tester.press_key(key.NameEscape)
-	if gui.pairing != nil || len(gui.selection.points) != 1 {
-		t.Error("Escape did not stop waiting, or lost the selection")
-	}
-	gui.handle_menu(menu_straighten)
-	gui.handle_menu(menu_straighten)
-	if gui.pairing != nil {
-		t.Error("choosing the same action again did not stop waiting")
-	}
+	expect_neither("with one point")
+	tablet, _ := gui.find_shown("tablet", december(5, 12, 2).UnixMilli())
+	gui.select_points(map[int64]bool{tablet.id: false}, true)
+	expect_neither("with two devices")
 }
 
 func TestStraightening(t *testing.T) {
@@ -354,15 +350,26 @@ func TestLasso(t *testing.T) {
 		t.Error("the points are still selected after deleting them")
 	}
 
-	// Erased points can be chosen again, to restore them.
+	// Erased points can't be seen with this tool, so it doesn't select them.
 	tester.drag(outline[0], outline[1:]...)
-	if gui.selection.count(true) != 3 || gui.selection.count(false) != 2 {
+	if gui.selection.count(true) != 0 || gui.selection.count(false) != 2 {
+		t.Errorf("%d erased and %d other points are selected", gui.selection.count(true), gui.selection.count(false))
+	}
+	// The rest are on a locked device.
+	gui.change_selected(true)
+	if len(gui.selection.points) != 2 || gui.problem == "" {
+		t.Errorf("%d points are selected, and the problem is %q", len(gui.selection.points), gui.problem)
+	}
+	// The restore brush shows them.
+	gui.set_tool(tool_restore)
+	gui.select_all()
+	if gui.selection.count(true) != 3 || gui.selection.count(false) != 0 {
 		t.Errorf("%d erased and %d other points are selected", gui.selection.count(true), gui.selection.count(false))
 	}
 	// Everything that can be deleted already is, so nothing changes.
 	gui.change_selected(true)
-	if len(gui.selection.points) != 5 || gui.problem == "" {
-		t.Errorf("%d points are selected, and the problem is %q", len(gui.selection.points), gui.problem)
+	if len(gui.selection.points) != 3 {
+		t.Errorf("%d points are selected, want 3", len(gui.selection.points))
 	}
 	gui.change_selected(false)
 	expect_shown(t, gui, 3, 2)
@@ -370,8 +377,9 @@ func TestLasso(t *testing.T) {
 		t.Error("the points are still selected after restoring them")
 	}
 
+	gui.set_tool(tool_lasso)
 	tester.drag(outline[0], outline[1:]...)
-	for _, tool := range []map_tool{tool_select, tool_eraser, tool_restore, tool_rectangle} {
+	for _, tool := range []map_tool{tool_select, tool_eraser, tool_restore, tool_lasso} {
 		gui.set_tool(tool)
 		tester.frame()
 		if len(gui.selection.points) != 5 || len(gui.view.chosen.dots) != 5 {
@@ -383,8 +391,6 @@ func TestLasso(t *testing.T) {
 func TestRectangle(t *testing.T) {
 	tester := here_tester(t)
 	gui := tester.gui
-	gui.set_tool(tool_rectangle)
-	tester.frame()
 	first := tester.on_map(40.0001, 10)
 	corner := func(x float32, y float32) f32.Point { return first.Add(f32.Pt(x, y)) }
 
@@ -404,18 +410,73 @@ func TestRectangle(t *testing.T) {
 	if gui.selection.count(false) != 3 {
 		t.Error("changing to the lasso forgot the points")
 	}
-	gui.set_tool(tool_rectangle)
+	gui.set_tool(tool_select)
 	tester.press_key(key.NameDeleteForward)
 	expect_shown(t, gui, 0, 2)
+
+	tester.drag(corner(-30, 6), corner(40, -40))
+	if len(gui.selection.points) != 0 {
+		t.Errorf("%d erased points are selected, want 0", len(gui.selection.points))
+	}
+	gui.undo()
 
 	// Clicking without dragging chooses nothing.
 	tester.drag(corner(-30, 6), corner(40, -40))
 	if len(gui.selection.points) != 3 {
-		t.Errorf("%d erased points are selected, want 3", len(gui.selection.points))
+		t.Errorf("%d points are selected after undoing, want 3", len(gui.selection.points))
 	}
 	tester.drag(corner(-30, 6))
 	if len(gui.selection.points) != 0 {
 		t.Errorf("%d points are selected after clicking", len(gui.selection.points))
+	}
+}
+
+// Both tools can choose points and then move them, without changing tools between.
+func TestDrawingAroundPointsAndMovingThem(t *testing.T) {
+	for _, tool := range []map_tool{tool_select, tool_lasso} {
+		tester := here_tester(t)
+		gui := tester.gui
+		gui.set_tool(tool)
+		tester.frame()
+		before := gui.view.camera
+		point := tester.on_map(40.0002, 10)
+		around := func(size float32) []f32.Point {
+			return []f32.Point{
+				point.Add(f32.Pt(-size, -size)), point.Add(f32.Pt(size, -size)),
+				point.Add(f32.Pt(size, size)), point.Add(f32.Pt(-size, size)), point.Add(f32.Pt(-size, size)),
+			}
+		}
+		// Finishing at the opposite corner makes the same square with either tool.
+		outline := around(5)
+		if tool == tool_select {
+			outline = []f32.Point{outline[0], outline[2]}
+		}
+		tester.drag(outline[0], outline[1:]...)
+		if selected, ok := gui.selection.only_point(); !ok || !close_to(selected.lat, 40.0002, 1e-9) {
+			t.Fatalf("tool %d selected %v", tool, gui.selection.points)
+		}
+
+		// Holding Shift adds to the selection, even from on top of a selected point.
+		tester.modifiers = key.ModShift
+		tester.drag(point, point.Add(f32.Pt(50, 50)))
+		tester.modifiers = 0
+		if gui.has_unsaved() || len(gui.selection.points) == 0 {
+			t.Errorf("tool %d: Shift moved a point, or unselected it", tool)
+		}
+
+		tester.drag(point, point.Add(f32.Pt(50, 0)))
+		moved, ok := gui.find_shown("phone", december(1, 9, 4).UnixMilli())
+		if !ok || moved.lon <= 10 || len(gui.edits.undo_steps) != 1 {
+			t.Errorf("tool %d: dragging left the point at %v", tool, moved.lon)
+		}
+		// The same movement from anywhere else only draws.
+		tester.drag(point.Add(f32.Pt(0, 100)), point.Add(f32.Pt(50, 150)))
+		if len(gui.edits.undo_steps) != 1 || len(gui.selection.points) != 0 {
+			t.Errorf("tool %d: dragging from nothing changed a point, or kept the selection", tool)
+		}
+		if gui.view.camera != before {
+			t.Errorf("tool %d moved the map", tool)
+		}
 	}
 }
 
@@ -468,7 +529,7 @@ func TestContextMenus(t *testing.T) {
 	}
 
 	right_click(tester.on_map(40.0002, 10))
-	if len(shown) != 7 || shown[0] != menu_delete || len(gui.selection.points) != 1 {
+	if len(shown) != 5 || shown[0] != menu_delete || len(gui.selection.points) != 1 {
 		t.Errorf("a point's menu has %v", shown)
 	}
 	right_click(tester.on_map(40.001, 10.001))

@@ -30,7 +30,7 @@ func is_inside(outline []world_point, point world_point) bool {
 // extend_outline follows the mouse with the lasso, or moves the opposite corner of
 // the rectangle.
 func (view *map_view) extend_outline(corner world_point) {
-	if view.tool == tool_rectangle {
+	if view.tool == tool_select {
 		first := view.outline[0]
 		view.outline = []world_point{first, {x: corner.x, y: first.y}, corner, {x: first.x, y: corner.y}}
 		return
@@ -48,22 +48,16 @@ func (gui *editor) end_lasso(outline []world_point, is_adding bool) {
 	}
 	// Points use the copy of the world that is nearest to the outline.
 	middle := (bounds.min.x + bounds.max.x) / 2
-	find := func(layer *track_layer, is_erased bool) {
-		for index := range layer.tracks {
-			track := &layer.tracks[index]
-			for position, point := range track.points {
-				point.x += math.Round(middle - point.x)
-				if point.x < bounds.min.x || point.x > bounds.max.x ||
-					point.y < bounds.min.y || point.y > bounds.max.y || !is_inside(outline, point) {
-					continue
-				}
-				inside[track.source.points[position].id] = is_erased
+	for index := range gui.view.tracks.tracks {
+		track := &gui.view.tracks.tracks[index]
+		for position, point := range track.points {
+			point.x += math.Round(middle - point.x)
+			if point.x < bounds.min.x || point.x > bounds.max.x ||
+				point.y < bounds.min.y || point.y > bounds.max.y || !is_inside(outline, point) {
+				continue
 			}
+			inside[track.source.points[position].id] = false
 		}
-	}
-	if len(outline) >= 3 {
-		find(gui.view.tracks, false)
-		find(gui.erased_tracks, true)
 	}
 	gui.select_points(inside, is_adding)
 }

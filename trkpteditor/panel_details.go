@@ -134,10 +134,7 @@ func (gui *editor) layout_details_panel(gtx layout.Context) layout.Dimensions {
 			}
 		}
 		for _, current := range gui.selection_actions() {
-			add_button(panel.point_button(current.action), button_look{
-				icon: current.icon, label: current.label,
-				is_selected: gui.pairing != nil && gui.pairing.action == current.action,
-			})
+			add_button(panel.point_button(current.action), button_look{icon: current.icon, label: current.label})
 		}
 	case has_home:
 		gui.handle_home_form(gtx, home)

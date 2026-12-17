@@ -47,8 +47,8 @@ func new_ui_kit(shaper *text.Shaper) *ui_kit {
 	kit.style.Shaper = shaper
 	kit.style.TextSize = ui_text_size
 	for _, name := range []string{
-		"cursor", "delete", "end_here", "eraser", "export", "homepoint", "interpolate", "isolate_segment", "lasso",
-		"lock", "rectangle", "start_here", "straighten",
+		"delete", "end_here", "eraser", "export", "homepoint", "interpolate", "isolate_segment", "lasso",
+		"lock", "select", "start_here", "straighten",
 		"undo", "when_was_i_here",
 	} {
 		kit.icons[name] = must_load_icon(name)

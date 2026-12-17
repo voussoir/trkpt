@@ -39,7 +39,6 @@ const (
 	menu_eraser
 	menu_restore
 	menu_lasso
-	menu_rectangle
 	menu_delete
 	menu_add_homepoint
 	menu_interpolate
@@ -123,7 +122,6 @@ func application_menus(include_quit bool) []menu {
 		redo,
 		menu_separator,
 		{action: menu_select, label: "&Select", plain_key: "S"},
-		{action: menu_rectangle, label: "Rec&tangle", plain_key: "M"},
 		{action: menu_lasso, label: "&Lasso", plain_key: "L"},
 		{action: menu_restore, label: "Restore &brush", plain_key: "R"},
 		{action: menu_eraser, label: "&Eraser", plain_key: "E"},

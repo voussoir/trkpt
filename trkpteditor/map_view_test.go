@@ -71,10 +71,11 @@ func (tester *map_tester) click(x float32, y float32) {
 	tester.mouse(pointer.Release, 0, x, y)
 }
 
-func TestDraggingPansTheMap(t *testing.T) {
+func TestDraggingWithSpacePansTheMap(t *testing.T) {
 	tester := new_map_tester(t)
 	place := tester.view.camera.world_from_screen(400, 300)
 
+	tester.view.is_space_held = true
 	tester.mouse(pointer.Press, pointer.ButtonPrimary, 400, 300)
 	tester.mouse(pointer.Move, pointer.ButtonPrimary, 450, 310)
 	tester.mouse(pointer.Move, pointer.ButtonPrimary, 520, 340)
@@ -92,7 +93,7 @@ func TestDraggingPansTheMap(t *testing.T) {
 }
 
 func TestRightButtonPansWithAnyTool(t *testing.T) {
-	for _, tool := range []map_tool{tool_select, tool_eraser, tool_restore} {
+	for _, tool := range []map_tool{tool_select, tool_lasso, tool_eraser, tool_restore} {
 		tester := new_map_tester(t)
 		view := tester.view
 		view.tool = tool

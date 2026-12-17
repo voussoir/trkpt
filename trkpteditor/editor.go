@@ -91,7 +91,6 @@ type editor struct {
 	stroke *stroke
 	drag   object_drag
 	// Waiting for a second point, to interpolate or straighten.
-	pairing          *pairing
 	selection        selection
 	home_form        home_form
 	was_in_home_form bool
@@ -573,7 +572,6 @@ func (gui *editor) right_click_map(x float64, y float64) {
 	if gui.current == nil {
 		return
 	}
-	gui.pairing = nil
 	if _, ok := gui.find_selected_at(x, y, func(*trkpt) bool { return true }); !ok {
 		gui.click_map(x, y, false)
 	}
@@ -586,13 +584,7 @@ func (gui *editor) right_click_map(x float64, y float64) {
 // unselects one more point.
 func (gui *editor) click_map(x float64, y float64, is_adding bool) {
 	point, has_point := gui.find_point_at(x, y)
-	switch {
-	case gui.pairing != nil:
-		if has_point {
-			gui.finish_pairing(point)
-		}
-		return
-	case is_adding:
+	if is_adding {
 		if has_point {
 			gui.toggle_points(map[int64]bool{point.id: false})
 		}
@@ -674,7 +666,6 @@ func (gui *editor) update_menu() {
 	gui.set_menu_enabled(menu_deselect, has_home || len(gui.selection.points) > 0)
 	gui.set_menu_enabled(menu_delete, gui.has_deletable())
 	gui.set_menu_checked(menu_lasso, gui.view.tool == tool_lasso)
-	gui.set_menu_checked(menu_rectangle, gui.view.tool == tool_rectangle)
 	gui.set_menu_checked(menu_select, gui.view.tool == tool_select)
 	gui.set_menu_checked(menu_eraser, gui.view.tool == tool_eraser)
 	gui.set_menu_checked(menu_restore, gui.view.tool == tool_restore)
@@ -722,8 +713,6 @@ func (gui *editor) handle_menu(action menu_action) {
 		gui.set_tool(tool_restore)
 	case menu_lasso:
 		gui.set_tool(tool_lasso)
-	case menu_rectangle:
-		gui.set_tool(tool_rectangle)
 	case menu_select_all:
 		gui.select_all()
 	case menu_deselect:
@@ -734,7 +723,7 @@ func (gui *editor) handle_menu(action menu_action) {
 	case menu_add_homepoint:
 		gui.add_homepoint(gui.context_lat, gui.context_lon)
 	case menu_interpolate, menu_straighten:
-		gui.begin_pairing(action)
+		gui.connect_selected(action)
 	case menu_use_start:
 		if first, _ := gui.selection.times(); len(gui.selection.points) > 0 {
 			gui.remember()
@@ -861,10 +850,6 @@ func (gui *editor) layout_status(gtx layout.Context) layout.Dimensions {
 		message = "Saving..."
 	case gui.source.is_loading():
 		message = "Loading..."
-	case gui.pairing != nil && gui.pairing.action == menu_interpolate:
-		message = "Click another point to add one halfway between them. Escape cancels."
-	case gui.pairing != nil:
-		message = "Click another point to straighten the line between them. Escape cancels."
 	case gui.notice != "":
 		message = gui.notice
 	case gui.current == nil:

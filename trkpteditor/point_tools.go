@@ -25,12 +25,6 @@ const (
 	preview_limit = 5000
 )
 
-// A pairing is waiting for a second point to be clicked.
-type pairing struct {
-	action menu_action
-	first  trkpt
-}
-
 type dragged_object int
 
 const (
@@ -80,9 +74,9 @@ func (gui *editor) begin_object_drag(x float64, y float64) bool {
 	gui.drag = object_drag{start_x: x, start_y: y}
 	// While the map shows a large area, dragging a point could move it a long way
 	// by accident.
-	if camera.zoom >= point_zoom && gui.pairing == nil {
+	if camera.zoom >= point_zoom {
 		_, ok := gui.find_selected_at(x, y, func(point *trkpt) bool {
-			return !gui.edits.is_deleted(point) && !gui.is_locked(point.device_id)
+			return !gui.is_locked(point.device_id)
 		})
 		if ok {
 			gui.drag.object = dragging_points
@@ -183,13 +177,11 @@ func (gui *editor) move_points(x float64, y float64) {
 	}
 	var dots []dot
 	for _, device := range gui.selection.devices {
-		for _, points := range [][]trkpt{device.points, device.erased} {
-			for _, point := range points {
-				if after, ok := moved[point.id]; ok {
-					point = after
-				}
-				dots = append(dots, dot{position: world_from_lat_lon(point.lat, point.lon), device_index: device.device_index})
+		for _, point := range device.points {
+			if after, ok := moved[point.id]; ok {
+				point = after
 			}
+			dots = append(dots, dot{position: world_from_lat_lon(point.lat, point.lon), device_index: device.device_index})
 		}
 	}
 	gui.view.chosen.set(dots)
@@ -273,48 +265,14 @@ func wrap_longitude(lon float64) float64 {
 	return lon - 360*math.Floor((lon+180)/360)
 }
 
-// begin_pairing connects the selected points. If there is only one, it waits for
-// another to be clicked. Choosing the same action again stops waiting.
-func (gui *editor) begin_pairing(action menu_action) {
+// connect_selected interpolates or straightens between the selected points.
+func (gui *editor) connect_selected(action menu_action) {
 	device, ok := gui.selection.only_device()
-	if !ok || gui.refuse_locked(device.device_id) {
+	if !ok || (action == menu_interpolate && !device.can_interpolate()) ||
+		(action == menu_straighten && !device.can_straighten()) || gui.refuse_locked(device.device_id) {
 		return
 	}
-	first, last := device.points[0], device.points[len(device.points)-1]
-	if len(device.points) > 1 {
-		if len(device.points) == 2 || (action == menu_straighten && device.runs == 1) {
-			gui.connect_points(action, first, last)
-		}
-		return
-	}
-	if gui.pairing != nil && gui.pairing.action == action {
-		gui.pairing = nil
-		return
-	}
-	if gui.view.tool == tool_eraser || gui.view.tool == tool_restore {
-		// Clicking with these would edit the other point instead.
-		gui.set_tool(tool_select)
-	}
-	gui.problem = ""
-	gui.notice = ""
-	gui.pairing = &pairing{action: action, first: first}
-}
-
-func (gui *editor) finish_pairing(second trkpt) {
-	first := gui.pairing.first
-	if second.device_id != first.device_id {
-		gui.problem = "Both points must be from the same device."
-		return
-	}
-	if second.time == first.time {
-		return
-	}
-	action := gui.pairing.action
-	gui.pairing = nil
-	if first.time > second.time {
-		first, second = second, first
-	}
-	gui.connect_points(action, first, second)
+	gui.connect_points(action, device.points[0], device.points[len(device.points)-1])
 }
 
 // connect_points interpolates or straightens between two points. The first must be

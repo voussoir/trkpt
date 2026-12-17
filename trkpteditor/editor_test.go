@@ -22,6 +22,8 @@ import (
 
 // An editor_tester runs the whole window's contents without a window.
 type editor_tester struct {
+	// These are held while dragging.
+	modifiers  key.Modifiers
 	gui        *editor
 	router     input.Router
 	operations op.Ops
@@ -107,6 +109,7 @@ func (tester *editor_tester) drag_with(button pointer.Buttons, from f32.Point, s
 		tester.clock += 10 * time.Millisecond
 		tester.router.Queue(pointer.Event{
 			Kind: kind, Source: pointer.Mouse, Buttons: buttons, Position: position, Time: tester.clock,
+			Modifiers: tester.modifiers,
 		})
 		tester.frame()
 		tester.frame()

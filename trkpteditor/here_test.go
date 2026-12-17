@@ -426,7 +426,7 @@ func TestClearingTheAreaFromTheMap(t *testing.T) {
 
 	// It works with any tool, and the map underneath doesn't notice.
 	camera.center = world_from_lat_lon(40, 10)
-	gui.set_tool(tool_rectangle)
+	gui.set_tool(tool_select)
 	tester.frame()
 	tester.frame()
 	before := gui.view.camera

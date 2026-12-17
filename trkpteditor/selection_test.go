@@ -79,7 +79,7 @@ func (tester *editor_tester) shift_click(position f32.Point) {
 }
 
 func TestClickingIsTheSameWithEveryPointTool(t *testing.T) {
-	for _, tool := range []map_tool{tool_select, tool_rectangle, tool_lasso} {
+	for _, tool := range []map_tool{tool_select, tool_lasso} {
 		tester := here_tester(t)
 		gui := tester.gui
 		gui.set_tool(tool)
@@ -247,7 +247,7 @@ func TestConnectingSelectedPoints(t *testing.T) {
 	gui.handle_menu(menu_interpolate)
 	expect_shown(t, gui, 4, 2)
 	point, ok := gui.selection.only_point()
-	if gui.pairing != nil || !ok || point.time != december(1, 9, 2).UnixMilli() {
+	if !ok || point.time != december(1, 9, 2).UnixMilli() {
 		t.Errorf("the new point is %+v", point)
 	}
 
@@ -259,13 +259,6 @@ func TestConnectingSelectedPoints(t *testing.T) {
 	tester.select_times(t, "phone", december(1, 9, 0), december(1, 9, 2), december(5, 12, 0))
 	if gui.has_action(menu_straighten) {
 		t.Error("two runs can be straightened")
-	}
-
-	gui.select_points(map[int64]bool{point.id: false}, false)
-	gui.set_tool(tool_eraser)
-	gui.handle_menu(menu_straighten)
-	if gui.pairing == nil || gui.view.tool != tool_select {
-		t.Error("clicking another point would erase it")
 	}
 }
 
@@ -323,13 +316,12 @@ func TestDraggingSeveralPoints(t *testing.T) {
 		t.Errorf("clicking a selected point left %v", gui.selection.points)
 	}
 
-	// Dragging while zoomed out pans, even from a selected point.
+	// Dragging while zoomed out draws a rectangle, even from a selected point.
 	gui.view.camera.zoom = 12
 	tester.frame()
-	center := gui.view.camera.center
 	from = tester.on_map(40.0002, 10)
 	tester.drag(from, from.Add(f32.Pt(50, 0)))
-	if gui.has_unsaved() || gui.view.camera.center == center {
+	if gui.has_unsaved() {
 		t.Error("a point was dragged while zoomed out")
 	}
 }
@@ -377,10 +369,8 @@ func TestErasedPointsInTheSelection(t *testing.T) {
 	gui := tester.gui
 	tester.select_times(t, "phone", december(1, 9, 0))
 	tester.press_key(key.NameDeleteForward)
-	gui.set_tool(tool_rectangle)
-	tester.frame()
-	middle := tester.on_map(40.0001, 10)
-	tester.drag(middle.Add(f32.Pt(-60, -60)), middle.Add(f32.Pt(60, 60)))
+	gui.set_tool(tool_restore)
+	gui.select_all()
 	if gui.selection.count(false) != 4 || gui.selection.count(true) != 1 {
 		t.Fatalf("%v are selected", gui.selection.points)
 	}
@@ -388,19 +378,26 @@ func TestErasedPointsInTheSelection(t *testing.T) {
 		t.Errorf("the actions are %v", gui.selection_actions())
 	}
 
-	// The eraser removes what it touches from the selection.
+	gui.handle_menu(menu_restore_points)
+	expect_shown(t, gui, 3, 2)
+	if len(gui.selection.points) != 0 {
+		t.Error("the points are still selected after restoring them")
+	}
+	gui.undo()
+
+	// Erased points are unselected when they can't be seen any more. After that, the
+	// eraser removes what it touches from the selection.
+	gui.select_all()
 	gui.set_tool(tool_eraser)
+	if gui.selection.count(false) != 4 || gui.selection.count(true) != 0 || len(gui.view.chosen.dots) != 4 {
+		t.Errorf("with the eraser, %v are selected", gui.selection.points)
+	}
 	gui.view.brush_radius = 4
 	tester.frame()
 	touched := tester.on_map(40.0002, 10)
 	tester.click(touched.X, touched.Y)
-	if gui.selection.count(false) != 3 || gui.selection.count(true) != 1 {
+	if gui.selection.count(false) != 3 || gui.selection.count(true) != 0 {
 		t.Errorf("after erasing one, %v are selected", gui.selection.points)
-	}
-	gui.handle_menu(menu_restore_points)
-	expect_shown(t, gui, 2, 2)
-	if len(gui.selection.points) != 0 {
-		t.Error("the points are still selected after restoring them")
 	}
 }
 
@@ -447,13 +444,11 @@ func TestSelectingEverything(t *testing.T) {
 	gui.change_selected(true)
 	press("A")
 	expect("after deleting one", 1, 0)
-	for _, tool := range []map_tool{tool_rectangle, tool_lasso, tool_restore} {
-		gui.deselect()
-		gui.set_tool(tool)
-		press("A")
-		expect("with a tool that shows it", 1, 1)
-	}
+	gui.set_tool(tool_restore)
+	press("A")
+	expect("with the restore brush", 1, 1)
 	gui.set_tool(tool_select)
+	expect("after changing tools", 1, 0)
 
 	home := gui.view.homepoints[0]
 	gui.select_homepoint(home)

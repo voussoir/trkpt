@@ -19,6 +19,15 @@ type selected_device struct {
 	runs  int
 }
 
+func (device *selected_device) can_interpolate() bool {
+	return len(device.points) == 2
+}
+
+// can_straighten is for two points, or for more if none between them were left out.
+func (device *selected_device) can_straighten() bool {
+	return len(device.points) == 2 || (len(device.points) > 2 && device.runs == 1)
+}
+
 // A selection is the points that are selected, however that was done. Homepoints
 // are selected separately, and never at the same time.
 type selection struct {
@@ -99,7 +108,6 @@ func (selected *selection) times() (first int64, last int64) {
 // select_points replaces the selection, or adds to it. The map says whether each
 // point is erased, by ID.
 func (gui *editor) select_points(points map[int64]bool, is_adding bool) {
-	gui.pairing = nil
 	gui.deselect_homepoint()
 	if gui.selection.points == nil || !is_adding {
 		gui.selection.points = make(map[int64]bool)
@@ -118,7 +126,6 @@ func (gui *editor) toggle_points(points map[int64]bool) {
 			return
 		}
 	}
-	gui.pairing = nil
 	for id := range points {
 		delete(gui.selection.points, id)
 	}
@@ -158,7 +165,7 @@ func (gui *editor) deselect() {
 	gui.select_points(nil, false)
 }
 
-// refresh_selection forgets selected points that are hidden, or that were erased
+// refresh_selection forgets selected points that can't be seen, or that were erased
 // or restored since they were selected, and updates everything about the rest.
 func (gui *editor) refresh_selection() {
 	selected := &gui.selection
@@ -202,7 +209,9 @@ func (gui *editor) refresh_selection() {
 		}
 	}
 	collect(gui.view.tracks, false)
-	collect(gui.erased_tracks, true)
+	if gui.view.shows_erased() {
+		collect(gui.erased_tracks, true)
+	}
 
 	selected.points = remaining
 	selected.devices = nil
@@ -330,16 +339,11 @@ func (gui *editor) selection_actions() []point_action {
 		actions = append(actions, point_action{menu_restore_points, "restore", "Restore" + points, "&Restore" + points})
 	}
 	if device, ok := selected.only_device(); ok {
-		interpolate, straighten := "&Interpolate", "&Straighten"
-		if len(device.points) == 1 {
-			interpolate += " with another point"
-			straighten += " to another point"
+		if device.can_interpolate() {
+			actions = append(actions, point_action{menu_interpolate, "interpolate", "Interpolate", "&Interpolate"})
 		}
-		if len(device.points) <= 2 {
-			actions = append(actions, point_action{menu_interpolate, "interpolate", "Interpolate", interpolate})
-		}
-		if len(device.points) <= 2 || device.runs == 1 {
-			actions = append(actions, point_action{menu_straighten, "straighten", "Straighten", straighten})
+		if device.can_straighten() {
+			actions = append(actions, point_action{menu_straighten, "straighten", "Straighten", "&Straighten"})
 		}
 	}
 	actions = append(

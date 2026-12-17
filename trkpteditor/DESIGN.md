@@ -34,7 +34,7 @@ Not included: importing GPX, recording, merging databases, upgrading database sc
 ## Layout
 
 - **Menu bar:** **File** contains Open, Open Recent, Save, Export to GPX and Quit. Open Recent has the last five databases that were opened, with the latest first. Files that can't be found stay in the list, in case they're on a drive that isn't connected. On a Mac, Quit is in the menu named after the program. **Edit** contains Undo, Redo and the tools. **View** shows or hides each panel and switches between light and dark. It also has Zoom in, Zoom out and Fit track.
-- **Toolbar:** Back, then Undo, Redo and Save, then the tools: Select, the rectangle, the lasso, the restore brush and the eraser. After those, there's room for messages, such as the number of unsaved changes. The version number is at the right end. The size of the brush is shown over the map.
+- **Toolbar:** Back, then Undo, Redo and Save, then the tools: Select, the lasso, the restore brush and the eraser. After those, there's room for messages, such as the number of unsaved changes. The version number is at the right end. The size of the brush is shown over the map.
 - **Center:** the map.
 - **Panels:** Days, Tracks, Homepoints, Details and Timeline.
 
@@ -172,7 +172,7 @@ Back doesn't affect edits, which have Undo. Changing what's shown never discards
 
 ## Map
 
-- Drag to pan, scroll with a wheel to zoom at the cursor, double-click to zoom in. With any tool, dragging with the right or middle button also pans, and so does dragging while holding Space.
+- Drag with the right or middle button to pan, or with the left button while holding Space. Scroll with a wheel to zoom at the cursor. With the Select tool, double-click to zoom in.
 - On a touchpad, swiping with two fingers pans and pinching zooms. On the timeline, swiping sideways pans, swiping up or down does nothing, and pinching zooms. Holding Ctrl (or Cmd on a Mac) while scrolling always zooms. Gio doesn't report pinches or the kind of device, so `touchpad_windows.go` and `touchpad_darwin.m` do. Windows doesn't clearly say what is scrolling, so small steps are taken to mean a touchpad. A mouse with a very smooth wheel might pan because of this.
 - The start and end of each segment are marked, and lines break at gaps over 5 minutes.
 - Individual points can be selected from zoom 16, as in trkpt. The eraser works at any zoom.
@@ -198,33 +198,32 @@ Going somewhere new moves the map, but narrowing down what is already showing do
 |---|---|
 | Eraser | Marks points under the brush as deleted |
 | Restore brush | Shows deleted points as hollow circles and brings back those under the brush |
-| Select | Click to select a point or homepoint. If both are near the mouse, the homepoint is selected. Drag something that's selected to move it. Dragging anywhere else pans |
-| Lasso | Draw around points to select them, including deleted ones. Hold Shift to add to the ones already selected. Clicking without dragging does the same as Select |
-| Rectangle | The same as the lasso, but drag from one corner to the other |
-| Interpolate | Add a point halfway between two points |
-| Straighten | Move the points between two others onto a line, skipping any that would move more than 30 m |
+| Select | Click to select a point or homepoint. If both are near the mouse, the homepoint is selected. Drag something that's selected to move it. Drag from anywhere else to select the points in a rectangle, or hold Shift to add them to the ones already selected |
+| Lasso | The same as Select, but draws around the points freely |
+| Interpolate | Add a point halfway between the two selected points |
+| Straighten | Move the points between the first and last selected points onto a line, skipping any that would move more than 30 m |
 | Use as start / end | Set the start or end time to the earliest or latest selected point's |
 | Isolate segment | Show only the segment containing the selected points |
 
 **Selection.** Every way of selecting points makes the same kind of selection, which is a set of points. The Details panel describes it.
 
-- Changing tools keeps the selection, including for the eraser and restore brush.
+- Changing tools keeps the selection, including for the eraser and restore brush. Deleted points can only be seen and selected with the restore brush, so they are unselected when changing to another tool.
 - Points leave the selection when they are hidden, deleted or restored.
 - Shift-click adds or removes a point. Clicking an empty part of the map unselects everything, and so does Ctrl+D (Cmd+D on a Mac).
-- Ctrl+A selects every point that matches what was chosen to view, even outside the part of the map in view, except on locked devices and in unticked tracks. Deleted points are included with the tools that show them. While typing, it selects the text instead.
+- Ctrl+A selects every point that matches what was chosen to view, even outside the part of the map in view, except on locked devices and in unticked tracks. Deleted points are included with the restore brush. While typing, it selects the text instead.
 - Right-clicking a selected point keeps the selection.
 
-**Brush.** It's a circle sized in screen pixels, with its size also shown in meters. Points are tested against the whole path between mouse positions, so fast strokes don't skip any. Affected points turn hollow during the stroke, and each stroke is one undo step. Escape cancels a stroke. `[` and `]` change the size of the brush, and `S`, `M`, `L`, `R` and `E` choose Select, the rectangle, the lasso, the restore brush and the eraser.
+**Brush.** It's a circle sized in screen pixels, with its size also shown in meters. Points are tested against the whole path between mouse positions, so fast strokes don't skip any. Affected points turn hollow during the stroke, and each stroke is one undo step. Escape cancels a stroke. `[` and `]` change the size of the brush, and `S`, `L`, `R` and `E` choose Select, the lasso, the restore brush and the eraser.
 
 **What can be edited.** A point is affected only if its device is visible and unlocked, it's inside the time range and ticked tracks, and it passes the accuracy filter.
 
 **Right-click menu.** Right-clicking a point, a homepoint or the map shows what can be done there. Like the menu bar, it's the system's own menu. The same actions are in the Details panel.
 
-**Moving points.** They have to be selected before they can be dragged, which prevents accidents. Dragging any selected point moves all of them together, as one undo step. While they're dragged, lines show where they will connect. Escape puts them back. Deleted points and points on locked devices stay where they are. Points can only be dragged from zoom 16, where they can also be clicked. Otherwise, trying to pan while zoomed out could move them by kilometers.
+**Moving points.** They have to be selected before they can be dragged, which prevents accidents. Dragging any selected point moves all of them together, as one undo step. While they're dragged, lines show where they will connect. Escape puts them back. Points on locked devices stay where they are. Points can only be dragged from zoom 16, where they can also be clicked. Otherwise, a small movement while zoomed out could move them by kilometers.
 
 **Deleting.** The Delete key erases the selected points, or the selected homepoint.
 
-**One device at a time.** Interpolate and Straighten need both points to be from the same device.
+**One device at a time.** Interpolate and Straighten need all of the selected points to be from the same device. Interpolate needs exactly two. Straighten also works with more, if they are in a row with none left out.
 
 **Finding the segment.** Points don't record which segment they belong to. A segment is one device's points, in order of time, with no gap over 5 minutes. If the earliest and latest selected points are from the same device and the same segment, so is everything between them.
 
@@ -293,7 +292,7 @@ Icons come from the Android app's `res/drawable` folder. They are simple filled 
 | Export to GPX | `ic_save_to_storage_24dp` |
 | Device, locked | `ic_smartphone_24dp`, `ic_lock_24dp` |
 
-The Android app has no icons for the eraser, cursor, restore brush, lasso, rectangle, show/hide or unlocked, so those need new ones in a matching style. The program's own icon can be made from `trkpt.svg`.
+The Android app has no icons for the eraser, Select, restore brush, lasso, show/hide or unlocked, so those need new ones in a matching style. The program's own icon can be made from `trkpt.svg`.
 
 ## Database
 

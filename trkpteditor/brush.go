@@ -32,7 +32,6 @@ const (
 	tool_eraser
 	tool_restore
 	tool_lasso
-	tool_rectangle
 )
 
 // is_brush_ready is whether pressing the mouse button would begin a stroke.
@@ -40,13 +39,10 @@ func (view *map_view) is_brush_ready() bool {
 	return (view.tool == tool_eraser || view.tool == tool_restore) && !view.is_space_held
 }
 
-// chooses_points is whether a tool chooses points by drawing around them.
-func (tool map_tool) chooses_points() bool {
-	return tool == tool_lasso || tool == tool_rectangle
-}
-
-func (view *map_view) is_lasso_ready() bool {
-	return view.tool.chooses_points() && !view.is_space_held
+// is_outline_ready is whether pressing the mouse button would begin to draw around
+// points, unless there's something to drag.
+func (view *map_view) is_outline_ready() bool {
+	return (view.tool == tool_select || view.tool == tool_lasso) && !view.is_space_held
 }
 
 func (view *map_view) resize_brush(factor float32) {
@@ -86,7 +82,8 @@ func (view *map_view) end_stroke(is_finished bool) {
 
 // layout_brush draws the outline of the brush around the mouse.
 func (view *map_view) layout_brush(gtx layout.Context) {
-	if view.is_lasso_ready() || view.outline != nil {
+	is_lasso := view.tool == tool_lasso && view.is_outline_ready()
+	if is_lasso || (view.outline != nil && view.is_outline_moved) {
 		pointer.CursorCrosshair.Add(gtx.Ops)
 		return
 	}
