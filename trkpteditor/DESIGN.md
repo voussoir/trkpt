@@ -1,7 +1,7 @@
 trkpteditor design
 ==================
 
-Status: milestones 1 to 6 are done. See [Milestones](#milestones).
+Status: all of the milestones are done. See [Milestones](#milestones).
 
 trkpteditor is a desktop viewer and editor for trkpt databases. It shows recorded tracks on a map, lets you choose what to view by time or by place, and lets you edit trackpoints and homepoints. It can also export what you're viewing to GPX.
 
@@ -372,4 +372,3 @@ A crash loses unsaved edits. A crash during a save doesn't leave it half done, b
 4. **Remaining editing (done).** Homepoint editing, select, drag, lasso, interpolate, straighten and isolate.
 5. **One selection (done).** The same selection for every tool, described by the Details panel, and dragging several points.
 6. **Choices and results (done).** Days, When was I here and devices choose what to view, and one list has the results. Back returns to earlier choices.
-7. **Later ideas.** Automatic cloud detection, removing old points inside homepoints, a heatmap for very large ranges, and crash recovery.
