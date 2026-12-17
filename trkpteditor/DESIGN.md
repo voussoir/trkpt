@@ -69,7 +69,7 @@ While the same area is chosen, unticked tracks stay unticked, even if the range 
 
 ### Days panel
 
-The days are shortcuts for choosing a range of times. Previous and Next go to the nearest day with points.
+The days are shortcuts for choosing a range of times. Previous and Next go to the nearest day with points. Ctrl+Shift+[ goes up the list, to the later day, and Ctrl+Shift+] goes down, to the earlier one (Cmd on a Mac).
 
 While an area is chosen, only the days with points inside it are listed. Choosing one keeps the area, and only moves the map if it needs to. The first row, such as **All 12 days**, goes back to every day.
 
@@ -217,11 +217,18 @@ Going somewhere new moves the map, but narrowing down what is already showing do
 
 **What can be edited.** A point is affected only if its device is visible and unlocked, it's inside the time range and ticked tracks, and it passes the accuracy filter.
 
-**Right-click menu.** Right-clicking a point, a homepoint or the map shows what can be done there. Like the menu bar, it's the system's own menu. The same actions are in the Details panel.
+**Right-click menu.** Right-clicking a point, a homepoint or the map shows what can be done there. Like the menu bar, it's the system's own menu. The same actions are in the Details panel. It shows the same shortcuts as the menu bar.
 
 **Moving points.** They have to be selected before they can be dragged, which prevents accidents. Dragging any selected point moves all of them together, as one undo step. While they're dragged, lines show where they will connect. Escape puts them back. Points on locked devices stay where they are. Points can only be dragged from zoom 16, where they can also be clicked. Otherwise, a small movement while zoomed out could move them by kilometers.
 
-**Deleting.** The Delete key erases the selected points, or the selected homepoint.
+**Keys for the selection.** These do nothing if they don't apply, and are in the Edit menu too:
+
+| Key | Action |
+|---|---|
+| `Delete` | Erase the selected points, or delete the selected homepoint |
+| `Shift+Delete` | Restore the selected points |
+| `T` | Straighten |
+| `I` | Isolate segment |
 
 **One device at a time.** Interpolate and Straighten need all of the selected points to be from the same device. Interpolate needs exactly two. Straighten also works with more, if they are in a row with none left out.
 

@@ -377,6 +377,10 @@ func (gui *editor) handle_tool_keys(gtx layout.Context) {
 			key.Filter{Name: "S"},
 			key.Filter{Name: key.NameDeleteForward},
 			key.Filter{Name: key.NameDeleteBackward},
+			key.Filter{Name: key.NameDeleteForward, Required: key.ModShift},
+			key.Filter{Name: key.NameDeleteBackward, Required: key.ModShift},
+			key.Filter{Name: "I"},
+			key.Filter{Name: "T"},
 			key.Filter{Name: "["},
 			key.Filter{Name: "]"},
 		)
@@ -407,7 +411,19 @@ func (gui *editor) handle_tool_keys(gtx layout.Context) {
 				gui.deselect()
 			}
 		case key.NameDeleteForward, key.NameDeleteBackward:
-			gui.delete_selected()
+			// Otherwise, dropping what is being dragged would undo this.
+			gui.view.cancel()
+			if pressed.Modifiers.Contain(key.ModShift) {
+				gui.change_selected(false)
+			} else {
+				gui.delete_selected()
+			}
+		case "I":
+			gui.view.cancel()
+			gui.isolate_segment()
+		case "T":
+			gui.view.cancel()
+			gui.connect_selected(menu_straighten)
 		case key.NameLeftArrow:
 			gui.go_back()
 		case "L":

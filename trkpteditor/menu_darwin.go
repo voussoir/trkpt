@@ -9,7 +9,7 @@ package main
 
 void trkpteditor_menu_add(const char *title);
 void trkpteditor_menu_add_item(const char *label, const char *shortcut, int action);
-void trkpteditor_menu_show_key(const char *key, int has_alt);
+void trkpteditor_menu_show_key(const char *key, int has_shift, int has_alt);
 void trkpteditor_menu_add_separator(void);
 void trkpteditor_menu_add_recent(const char *label);
 void trkpteditor_recent_begin(void);
@@ -113,17 +113,17 @@ func add_mac_items(items []menu_item) {
 				C.trkpteditor_menu_add_recent(label)
 				return
 			}
-			// An uppercase letter means that Shift is needed.
 			shortcut := strings.ToLower(string(item.shortcut))
 			if item.has_shift {
-				shortcut = strings.ToUpper(shortcut)
+				// Macs want what the key types with Shift.
+				shortcut = strings.NewReplacer("[", "{", "]", "}").Replace(strings.ToUpper(shortcut))
 			}
 			with_c_string(shortcut, func(shortcut *C.char) {
 				C.trkpteditor_menu_add_item(label, shortcut, C.int(item.action))
 			})
 			if item.plain_key != "" {
 				with_c_string(mac_key(item.plain_key), func(plain_key *C.char) {
-					C.trkpteditor_menu_show_key(plain_key, c_bool(item.has_alt))
+					C.trkpteditor_menu_show_key(plain_key, c_bool(item.has_shift), c_bool(item.has_alt))
 				})
 			}
 		})

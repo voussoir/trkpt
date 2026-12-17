@@ -71,7 +71,7 @@ type menu_item struct {
 	label string
 	// The shortcut is used with Ctrl, or with Cmd on a Mac.
 	shortcut key.Name
-	// Whether Shift is needed as well.
+	// Whether Shift is needed as well, for either kind of key.
 	has_shift bool
 	// This is for keys that work without Ctrl, and is only for showing. The menu
 	// must not handle them, because they might be meant for a text field.
@@ -128,7 +128,11 @@ func application_menus(include_quit bool) []menu {
 		menu_separator,
 		{action: menu_select_all, label: "Select &all", shortcut: "A"},
 		{action: menu_deselect, label: "Desele&ct", shortcut: "D"},
+		menu_separator,
 		{action: menu_delete, label: "&Delete", plain_key: key.NameDeleteForward},
+		{action: menu_restore_points, label: "Restore &points", plain_key: key.NameDeleteForward, has_shift: true},
+		{action: menu_straighten, label: "S&traighten", plain_key: "T"},
+		{action: menu_isolate, label: "&Isolate segment", plain_key: "I"},
 	}}
 	view := menu{title: "&View", items: []menu_item{
 		{action: menu_zoom_in, label: "Zoom &in", shortcut: "+"},
@@ -136,9 +140,9 @@ func application_menus(include_quit bool) []menu {
 		{action: menu_fit_track, label: "&Fit track", shortcut: "0"},
 		menu_separator,
 		{action: menu_back, label: "&Back", plain_key: key.NameLeftArrow, has_alt: true},
-		{action: menu_previous_day, label: "Previous da&y"},
-		{action: menu_next_day, label: "Ne&xt day"},
-		// The list has the latest first, so [ goes up and ] goes down.
+		// The lists have the latest first, so [ goes up and ] goes down.
+		{action: menu_next_day, label: "Ne&xt day", shortcut: "[", has_shift: true},
+		{action: menu_previous_day, label: "Previous da&y", shortcut: "]", has_shift: true},
 		{action: menu_next_track, label: "&Next track", shortcut: "["},
 		{action: menu_previous_track, label: "&Previous track", shortcut: "]"},
 		{action: menu_when_was_i_here, label: "&When was I here", shortcut: "L"},
@@ -156,6 +160,19 @@ func application_menus(include_quit bool) []menu {
 	return []menu{file, edit, view}
 }
 
+// with_shortcut shows the same shortcut as the menu bar does for this action.
+func (item menu_item) with_shortcut() menu_item {
+	for _, contents := range application_menus(true) {
+		for _, same := range contents.items {
+			if same.action == item.action {
+				same.label = item.label
+				return same
+			}
+		}
+	}
+	return item
+}
+
 // context_menu lists what can be done with whatever was right-clicked.
 func (gui *editor) context_menu() []menu_item {
 	if actions := gui.selection_actions(); len(actions) > 0 {
@@ -164,12 +181,12 @@ func (gui *editor) context_menu() []menu_item {
 			if current.action == menu_use_start {
 				items = append(items, menu_separator)
 			}
-			items = append(items, menu_item{action: current.action, label: current.menu_label})
+			items = append(items, menu_item{action: current.action, label: current.menu_label}.with_shortcut())
 		}
 		return append(items, menu_separator, menu_item{action: menu_add_homepoint, label: "Add &homepoint here"})
 	}
 	if _, ok := gui.selected_homepoint(); ok {
-		return []menu_item{{action: menu_delete, label: "&Delete homepoint"}}
+		return []menu_item{menu_item{action: menu_delete, label: "&Delete homepoint"}.with_shortcut()}
 	}
 	return []menu_item{{action: menu_add_homepoint, label: "Add &homepoint here"}}
 }

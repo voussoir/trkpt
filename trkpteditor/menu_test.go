@@ -24,10 +24,7 @@ func TestMenuItemsAreDistinct(t *testing.T) {
 				continue
 			}
 			letter := strings.ToLower(after[:1])
-			shortcut := string(item.shortcut)
-			if item.has_shift {
-				shortcut = "Shift+" + shortcut
-			}
+			_, shortcut, _ := strings.Cut(item.windows_label(), "\t")
 			if letters[letter] || actions[item.action] || (shortcut != "" && shortcuts[shortcut]) {
 				t.Errorf("%q repeats the letter, action or shortcut of another item", item.label)
 			}
@@ -49,6 +46,8 @@ func TestMenuLabels(t *testing.T) {
 		{menu_item{label: "&Lasso", plain_key: "L"}, "&Lasso\tL"},
 		{menu_item{label: "&Delete", plain_key: key.NameDeleteForward}, "&Delete\tDel"},
 		{menu_item{label: "&Back", plain_key: key.NameLeftArrow, has_alt: true}, "&Back\tAlt+Left"},
+		{menu_item{label: "&Restore", plain_key: key.NameDeleteForward, has_shift: true}, "&Restore\tShift+Del"},
+		{menu_item{label: "Ne&xt", shortcut: "[", has_shift: true}, "Ne&xt\tCtrl+Shift+["},
 		{menu_item{label: "&Devices"}, "&Devices"},
 	} {
 		if got := example.item.windows_label(); got != example.want {

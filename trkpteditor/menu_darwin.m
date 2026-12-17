@@ -71,10 +71,11 @@ void trkpteditor_menu_add_item(const char *label, const char *shortcut, int acti
 }
 
 // This is for the item that was added last.
-void trkpteditor_menu_show_key(const char *key, int has_alt) {
+void trkpteditor_menu_show_key(const char *key, int has_shift, int has_alt) {
 	NSMenuItem *item = current_menu.itemArray.lastObject;
 	item.keyEquivalent = @(key);
-	item.keyEquivalentModifierMask = has_alt ? NSEventModifierFlagOption : 0;
+	item.keyEquivalentModifierMask =
+		(has_shift ? NSEventModifierFlagShift : 0) | (has_alt ? NSEventModifierFlagOption : 0);
 }
 
 void trkpteditor_menu_add_separator(void) {

@@ -2,6 +2,8 @@ package main
 
 import (
 	"reflect"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -508,5 +510,95 @@ func TestEditingKeysInATextField(t *testing.T) {
 		if caret, _ := field.Selection(); field.Text() != example.want || caret != example.caret {
 			t.Errorf("after %s the text is %q with the caret at %d", example.name, field.Text(), caret)
 		}
+	}
+}
+
+func TestActionKeys(t *testing.T) {
+	tester := here_tester(t)
+	gui := tester.gui
+	press := func(name key.Name, modifiers key.Modifiers) {
+		tester.router.Queue(key.Event{Name: name, Modifiers: modifiers, State: key.Press})
+		tester.frame()
+		tester.frame()
+	}
+	expect_enabled := func(when string, want ...menu_action) {
+		t.Helper()
+		tester.frame()
+		for _, action := range []menu_action{menu_delete, menu_restore_points, menu_straighten, menu_isolate} {
+			if tester.enabled[action] != slices.Contains(want, action) {
+				t.Errorf("%s: menu item %d is enabled is %v", when, action, tester.enabled[action])
+			}
+		}
+	}
+	expect_enabled("with nothing selected")
+	for _, name := range []key.Name{"I", "T", key.NameDeleteForward} {
+		press(name, key.ModShift)
+		press(name, 0)
+	}
+	if gui.has_unsaved() || !gui.is_here() {
+		t.Error("a key did something with nothing selected")
+	}
+
+	tester.select_times(t, "phone", december(1, 9, 0), december(1, 9, 4))
+	expect_enabled("with one segment", menu_delete, menu_straighten, menu_isolate)
+	press("T", 0)
+	// There's nothing between them, but it still says so.
+	if gui.notice != "There was nothing to straighten." {
+		t.Errorf("after T, the message is %q", gui.notice)
+	}
+
+	tester.select_times(t, "phone", december(1, 9, 0))
+	press(key.NameDeleteForward, 0)
+	expect_shown(t, gui, 2, 2)
+	gui.set_tool(tool_restore)
+	gui.select_all()
+	expect_enabled("with an erased point", menu_delete, menu_restore_points)
+	press(key.NameDeleteForward, key.ModShift)
+	expect_shown(t, gui, 3, 2)
+
+	// These are only letters while typing.
+	tester.select_times(t, "phone", december(1, 9, 0))
+	left, _, y := tester.time_boxes()
+	tester.click(left+50, y)
+	press("I", 0)
+	if !gui.is_here() || gui.source.is_loading() {
+		t.Error("typing isolated the segment")
+	}
+	tester.router.Source().Execute(key.FocusCmd{})
+	tester.frame()
+	press("I", 0)
+	tester.wait(t)
+	if gui.is_here() {
+		t.Error("I didn't isolate the segment")
+	}
+}
+
+// Dropping the points must not bring them back.
+func TestDeletingWhileDragging(t *testing.T) {
+	tester := here_tester(t)
+	gui := tester.gui
+	tester.select_point(t, 40.0002, 10)
+	from := tester.on_map(40.0002, 10)
+	tester.hold(pointer.Press, from)
+	tester.hold(pointer.Move, from.Add(f32.Pt(50, 0)))
+	tester.press_key(key.NameDeleteForward)
+	tester.hold(pointer.Release, from.Add(f32.Pt(50, 0)))
+	expect_shown(t, gui, 2, 2)
+	if len(gui.edits.undo_steps) != 1 {
+		t.Errorf("there are %d steps, want 1", len(gui.edits.undo_steps))
+	}
+}
+
+func TestTheRightClickMenuHasTheSameShortcuts(t *testing.T) {
+	tester := here_tester(t)
+	gui := tester.gui
+	tester.select_times(t, "phone", december(1, 9, 0), december(1, 9, 4))
+	found := make(map[menu_action]string)
+	for _, item := range gui.context_menu() {
+		found[item.action] = item.windows_label()
+	}
+	if found[menu_delete] != "&Delete points\tDel" || found[menu_interpolate] != "&Interpolate" ||
+		!strings.HasSuffix(found[menu_straighten], "\tT") || !strings.HasSuffix(found[menu_isolate], "\tI") {
+		t.Errorf("the menu has %v", found)
 	}
 }

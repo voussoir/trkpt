@@ -881,6 +881,30 @@ func TestTheTrackShortcutsFollowTheList(t *testing.T) {
 	}
 }
 
+func TestTheDayShortcutsFollowTheList(t *testing.T) {
+	tester := new_editor_tester(t)
+	gui := tester.gui
+	gui.open(database_with_places(t, []placed_point{
+		{"phone", december(1, 9, 0), 40, 10}, {"phone", december(3, 9, 0), 40, 10}, {"phone", december(5, 9, 0), 40, 10},
+	}))
+	tester.wait(t)
+	gui.handle_shortcuts = true
+	tester.frame()
+	gui.load_day(day{2026, time.December, 3})
+	tester.wait(t)
+	for _, example := range []struct {
+		name key.Name
+		want int
+	}{{"[", 5}, {"]", 3}, {"]", 1}} {
+		tester.router.Queue(key.Event{Name: example.name, Modifiers: key.ModShortcut | key.ModShift, State: key.Press})
+		tester.frame()
+		tester.wait(t)
+		if want := (day{2026, time.December, example.want}).times(time.UTC); gui.times != want {
+			t.Errorf("%s showed %s, want the %dth", example.name, describe_shown(gui), example.want)
+		}
+	}
+}
+
 func TestSteppingScrollsTheDays(t *testing.T) {
 	var points []placed_point
 	for date := 1; date <= 30; date++ {
