@@ -74,6 +74,11 @@ type menu_item struct {
 	shortcut key.Name
 	// Whether Shift is needed as well.
 	has_shift bool
+	// This is for keys that work without Ctrl, and is only for showing. The menu
+	// must not handle them, because they might be meant for a text field.
+	plain_key key.Name
+	// Whether the plain key needs Alt, which is Option on a Mac.
+	has_alt bool
 	// Whether this opens another menu. Its contents are given to set_recent.
 	is_recent_menu bool
 }
@@ -117,22 +122,22 @@ func application_menus(include_quit bool) []menu {
 		{action: menu_undo, label: "&Undo", shortcut: "Z"},
 		redo,
 		menu_separator,
-		{action: menu_select, label: "&Select (S)"},
-		{action: menu_rectangle, label: "Rec&tangle (M)"},
-		{action: menu_lasso, label: "&Lasso (L)"},
-		{action: menu_restore, label: "Restore &brush (R)"},
-		{action: menu_eraser, label: "&Eraser (E)"},
+		{action: menu_select, label: "&Select", plain_key: "S"},
+		{action: menu_rectangle, label: "Rec&tangle", plain_key: "M"},
+		{action: menu_lasso, label: "&Lasso", plain_key: "L"},
+		{action: menu_restore, label: "Restore &brush", plain_key: "R"},
+		{action: menu_eraser, label: "&Eraser", plain_key: "E"},
 		menu_separator,
 		{action: menu_select_all, label: "Select &all", shortcut: "A"},
 		{action: menu_deselect, label: "Desele&ct", shortcut: "D"},
-		{action: menu_delete, label: "&Delete (Del)"},
+		{action: menu_delete, label: "&Delete", plain_key: key.NameDeleteForward},
 	}}
 	view := menu{title: "&View", items: []menu_item{
 		{action: menu_zoom_in, label: "Zoom &in", shortcut: "+"},
 		{action: menu_zoom_out, label: "Zoom &out", shortcut: "-"},
 		{action: menu_fit_track, label: "&Fit track", shortcut: "0"},
 		menu_separator,
-		{action: menu_back, label: "&Back (Alt+Left)"},
+		{action: menu_back, label: "&Back", plain_key: key.NameLeftArrow, has_alt: true},
 		{action: menu_previous_day, label: "Previous da&y"},
 		{action: menu_next_day, label: "Ne&xt day"},
 		// The list has the latest first, so [ goes up and ] goes down.
@@ -182,14 +187,24 @@ func without_mnemonic(label string) string {
 
 // windows_label shows the shortcut at the right side of the menu.
 func (item menu_item) windows_label() string {
-	if item.shortcut == "" {
+	names := strings.NewReplacer(
+		"+", "Plus", "-", "Minus",
+		string(key.NameDeleteForward), "Del", string(key.NameLeftArrow), "Left",
+	)
+	shortcut := names.Replace(string(item.shortcut + item.plain_key))
+	if shortcut == "" {
 		return item.label
 	}
-	shortcut := strings.NewReplacer("+", "Plus", "-", "Minus").Replace(string(item.shortcut))
 	if item.has_shift {
 		shortcut = "Shift+" + shortcut
 	}
-	return item.label + "\tCtrl+" + shortcut
+	if item.has_alt {
+		shortcut = "Alt+" + shortcut
+	}
+	if item.shortcut != "" {
+		shortcut = "Ctrl+" + shortcut
+	}
+	return item.label + "\t" + shortcut
 }
 
 // A menu_queue holds the actions that were chosen until the next frame. Native

@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"gioui.org/io/key"
 )
 
 func TestMenuItemsAreDistinct(t *testing.T) {
@@ -44,6 +46,9 @@ func TestMenuLabels(t *testing.T) {
 		{menu_item{label: "&Open...", shortcut: "O"}, "&Open...\tCtrl+O"},
 		{menu_item{label: "Zoom &in", shortcut: "+"}, "Zoom &in\tCtrl+Plus"},
 		{menu_item{label: "Zoom &out", shortcut: "-"}, "Zoom &out\tCtrl+Minus"},
+		{menu_item{label: "&Lasso", plain_key: "L"}, "&Lasso\tL"},
+		{menu_item{label: "&Delete", plain_key: key.NameDeleteForward}, "&Delete\tDel"},
+		{menu_item{label: "&Back", plain_key: key.NameLeftArrow, has_alt: true}, "&Back\tAlt+Left"},
 		{menu_item{label: "&Devices"}, "&Devices"},
 	} {
 		if got := example.item.windows_label(); got != example.want {

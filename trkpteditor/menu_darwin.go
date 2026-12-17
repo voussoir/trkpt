@@ -9,6 +9,7 @@ package main
 
 void trkpteditor_menu_add(const char *title);
 void trkpteditor_menu_add_item(const char *label, const char *shortcut, int action);
+void trkpteditor_menu_show_key(const char *key, int has_alt);
 void trkpteditor_menu_add_separator(void);
 void trkpteditor_menu_add_recent(const char *label);
 void trkpteditor_recent_begin(void);
@@ -28,6 +29,7 @@ import (
 
 	"gioui.org/app"
 	"gioui.org/io/event"
+	"gioui.org/io/key"
 )
 
 const (
@@ -119,8 +121,26 @@ func add_mac_items(items []menu_item) {
 			with_c_string(shortcut, func(shortcut *C.char) {
 				C.trkpteditor_menu_add_item(label, shortcut, C.int(item.action))
 			})
+			if item.plain_key != "" {
+				with_c_string(mac_key(item.plain_key), func(plain_key *C.char) {
+					C.trkpteditor_menu_show_key(plain_key, c_bool(item.has_alt))
+				})
+			}
 		})
 	}
+}
+
+// mac_key is how a Mac's menus refer to a key.
+func mac_key(name key.Name) string {
+	switch name {
+	case key.NameDeleteForward:
+		// This is the backspace key, which Macs call delete.
+		return "\b"
+	case key.NameLeftArrow:
+		// This is NSLeftArrowFunctionKey.
+		return "\uf702"
+	}
+	return strings.ToLower(string(name))
 }
 
 // popup shows a menu at the mouse. It doesn't wait for anything to be chosen.

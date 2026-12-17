@@ -20,6 +20,20 @@
 }
 @end
 
+// Some items show a key that works without Cmd. The program handles those keys
+// itself, because they might be meant for a text field.
+@interface TrkpteditorMenu : NSMenu
+@end
+
+@implementation TrkpteditorMenu
+- (BOOL)performKeyEquivalent:(NSEvent *)event {
+	if (!(event.modifierFlags & NSEventModifierFlagCommand)) {
+		return NO;
+	}
+	return [super performKeyEquivalent:event];
+}
+@end
+
 // Menu items don't keep their targets alive.
 static TrkpteditorMenuTarget *target;
 static NSMenu *current_menu;
@@ -31,7 +45,7 @@ void trkpteditor_menu_add(const char *title) {
 	if (target == nil) {
 		target = [[TrkpteditorMenuTarget alloc] init];
 	}
-	current_menu = [[NSMenu alloc] initWithTitle:@(title)];
+	current_menu = [[TrkpteditorMenu alloc] initWithTitle:@(title)];
 	current_menu.autoenablesItems = NO;
 	NSMenuItem *container = [[NSMenuItem alloc] initWithTitle:@(title) action:nil keyEquivalent:@""];
 	container.submenu = current_menu;
@@ -54,6 +68,13 @@ void trkpteditor_menu_add_item(const char *label, const char *shortcut, int acti
 		alternative.hidden = YES;
 		alternative.allowsKeyEquivalentWhenHidden = YES;
 	}
+}
+
+// This is for the item that was added last.
+void trkpteditor_menu_show_key(const char *key, int has_alt) {
+	NSMenuItem *item = current_menu.itemArray.lastObject;
+	item.keyEquivalent = @(key);
+	item.keyEquivalentModifierMask = has_alt ? NSEventModifierFlagOption : 0;
 }
 
 void trkpteditor_menu_add_separator(void) {
