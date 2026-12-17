@@ -244,8 +244,9 @@ func (gui *editor) finish_save(result save_result, total int, skip_conflicts boo
 
 	// If the counts are still being read, some are from before saving and some
 	// are from after, so begin again.
-	if gui.density.snapshot().loading {
-		gui.density.start(gui.current.path)
+	was_counting := gui.density.snapshot().loading
+	if was_counting {
+		gui.density.start(gui.current.path, gui.max_accuracy)
 	}
 	gui.edits.mark_saved(result.written, result.new_points)
 	for _, point := range result.new_points {
@@ -259,7 +260,7 @@ func (gui *editor) finish_save(result save_result, total int, skip_conflicts boo
 	if result.conflicts.count() > 0 {
 		gui.reload()
 	}
-	if gui.density.snapshot().loading {
+	if was_counting {
 		gui.adjust_density_for_unsaved()
 	}
 	gui.count_tracks()

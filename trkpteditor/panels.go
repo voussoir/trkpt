@@ -37,7 +37,12 @@ const (
 	panel_details    panel_id = "details"
 	panel_timeline   panel_id = "timeline"
 	panel_time_zone  panel_id = "time zone"
+	panel_accuracy   panel_id = "accuracy"
 )
+
+// popup_panels only open from a button on the timeline, or from the menu. They are
+// closed again when the program starts.
+var popup_panels = []panel_id{panel_time_zone, panel_accuracy}
 
 // A panel_state is the part of a panel that is remembered. Positions and sizes
 // are in dp, and only matter while it is floating.

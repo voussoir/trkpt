@@ -29,7 +29,7 @@ const (
 	timeline_narrow_dp        = 480
 	timeline_field_dp         = 150
 	timeline_label_dp         = 78
-	timeline_header_dp        = 560
+	timeline_header_dp        = 760
 	timeline_narrow_header_dp = 420
 	// How close the mouse must be to an end of the range to drag it.
 	timeline_grab_dp = 7
@@ -335,8 +335,8 @@ func (gui *editor) layout_timeline_panel(gtx layout.Context) layout.Dimensions {
 	return layout.Dimensions{Size: size}
 }
 
-// layout_timeline_header has the range of times in the middle of the panel, and the
-// time zone at the right.
+// layout_timeline_header has the range of times in the middle of the panel, with the
+// accuracy filter before it, and the time zone at the right.
 func (gui *editor) layout_timeline_header(gtx layout.Context) layout.Dimensions {
 	gui.handle_time_fields(gtx)
 	for gui.zone_button.Clicked(gtx) {
@@ -345,6 +345,9 @@ func (gui *editor) layout_timeline_header(gtx layout.Context) layout.Dimensions 
 		} else {
 			gui.show_time_zones()
 		}
+	}
+	for gui.accuracy.button.Clicked(gtx) {
+		gui.toggle_accuracy_panel()
 	}
 	size := gtx.Constraints.Max
 	if gui.current == nil {
@@ -399,14 +402,29 @@ func (gui *editor) layout_timeline_header(gtx layout.Context) layout.Dimensions 
 	zone_x := size.X - gap - zone_width
 	draw(zone, zone_x)
 	boxes, boxes_width := measure(fields)
+	accuracy, accuracy_width := measure(func(gtx layout.Context) layout.Dimensions {
+		return gui.kit.button(gtx, &gui.accuracy.button, button_look{label: describe_accuracy(gui.max_accuracy)})
+	})
 	middle := gui.panels.panels[panel_timeline].header_middle
 	boxes_x := max(gap, min(middle-boxes_width/2, zone_x-gap-boxes_width))
+	// Where the part at the left of the boxes ends.
+	left_end := boxes_x - gap
+	if smallest := 2*gap + accuracy_width; smallest <= zone_x-gap-boxes_width {
+		boxes_x = max(boxes_x, smallest)
+		left_end = boxes_x - gap - accuracy_width
+		draw(accuracy, left_end)
+		gui.accuracy.button_x = left_end + accuracy_width/2 + size.X/2 - middle
+		left_end -= gap
+	}
 	draw(boxes, boxes_x)
 	gui.timeline.boxes = image.Rect(boxes_x, 0, boxes_x+boxes_width, size.Y)
 
-	// There is more room for this at the left than beside the time zone.
-	place(gtx, image.Rect(gap, 0, boxes_x-gap, size.Y), func(gtx layout.Context) layout.Dimensions {
-		return layout.E.Layout(gtx, gui.kit.label_widget(gui.time_field_problem(), theme.problem))
+	message, message_color := gui.time_field_problem(), theme.problem
+	if message == "" && gui.inaccurate_count > 0 {
+		message, message_color = format_count(gui.inaccurate_count)+" hidden", theme.text_faded
+	}
+	place(gtx, image.Rect(gap, 0, left_end, size.Y), func(gtx layout.Context) layout.Dimensions {
+		return layout.E.Layout(gtx, gui.kit.label_widget(message, message_color))
 	})
 	return layout.Dimensions{Size: size}
 }

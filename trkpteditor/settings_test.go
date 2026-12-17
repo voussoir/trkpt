@@ -68,9 +68,9 @@ func TestBadSettingsAreIgnored(t *testing.T) {
 	for _, group := range slices.Concat(tester.gui.panels.left.Groups, tester.gui.panels.right.Groups, tester.gui.panels.bottom.Groups) {
 		count += len(group.Panels)
 	}
-	// Every panel is somewhere, exactly once, except for the time zone.
-	if total := count + len(tester.gui.panels.floating); total != len(tester.gui.panels.order)-1 {
-		t.Errorf("there are %d panels, want %d", total, len(tester.gui.panels.order)-1)
+	// Every panel is somewhere, exactly once, except for the popups.
+	if total := count + len(tester.gui.panels.floating); total != len(tester.gui.panels.order)-len(popup_panels) {
+		t.Errorf("there are %d panels, want %d", total, len(tester.gui.panels.order)-len(popup_panels))
 	}
 }
 

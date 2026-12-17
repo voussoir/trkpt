@@ -14,7 +14,7 @@ func load_everything(t *testing.T, path string) ([]trkpt, []homepoint) {
 		t.Fatal(err)
 	}
 	defer connection.Close()
-	points, err := select_trkpts_between(t.Context(), connection, "phone", 0, 1<<42, default_max_accuracy)
+	points, err := select_trkpts_between(t.Context(), connection, "phone", 0, 1<<42)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -49,6 +49,7 @@ const (
 	menu_restore_points
 	menu_back
 	menu_open_recent
+	menu_accuracy
 	menu_select_all
 	menu_deselect
 	// There is one of these for each recent file, so nothing can come after it.
@@ -146,6 +147,7 @@ func application_menus(include_quit bool) []menu {
 		{action: menu_next_track, label: "&Next track", shortcut: "["},
 		{action: menu_previous_track, label: "&Previous track", shortcut: "]"},
 		{action: menu_when_was_i_here, label: "&When was I here", shortcut: "L"},
+		{action: menu_accuracy, label: "Acc&uracy filter"},
 		menu_separator,
 		{action: menu_days, label: "&Days"},
 		{action: menu_tracks, label: "Tr&acks"},

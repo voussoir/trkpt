@@ -335,7 +335,7 @@ func (gui *editor) interpolate(first trkpt, second trkpt) (trkpt, error) {
 	return middle, nil
 }
 
-// used_times includes erased points, because their times can't be used again.
+// used_times includes erased and inaccurate points, because their times can't be used again.
 func (gui *editor) used_times(device_id string, start int64, end int64) map[int64]bool {
 	used := make(map[int64]bool)
 	note := func(points []trkpt) {
@@ -345,7 +345,7 @@ func (gui *editor) used_times(device_id string, start int64, end int64) map[int6
 			}
 		}
 	}
-	for _, track := range gui.current.tracks {
+	for _, track := range gui.current.all_tracks {
 		if track.device_id == device_id {
 			note(track.points)
 		}
@@ -422,6 +422,6 @@ func (gui *editor) isolate_segment() {
 	gui.begin_loading()
 	gui.source.open_trip(
 		gui.current.path, device.device_id, device.points[0].time, device.points[len(device.points)-1].time,
-		gui.edits.time_edits(device.device_id),
+		gui.edits.time_edits(device.device_id, gui.max_accuracy),
 	)
 }

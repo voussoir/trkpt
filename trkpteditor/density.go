@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"log"
+	"math"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -24,13 +26,17 @@ type density_count struct {
 }
 
 // A density_index counts the points in a whole database, for the timeline and
-// the list of days. It is filled in the background, latest first.
+// the list of days. It is filled in the background, latest first. When the same
+// database is counted again, each part keeps its old counts until then.
 type density_index struct {
 	changed func()
 
-	mutex      sync.Mutex
-	cancel     context.CancelFunc
-	device_ids []string
+	mutex  sync.Mutex
+	cancel context.CancelFunc
+	path   string
+	// Only points that are accurate enough are counted.
+	max_accuracy float64
+	device_ids   []string
 	// For each device, in order of time. These are from the database.
 	counts [][]density_count
 	// Changes to those counts from edits, by device and bucket.
@@ -56,16 +62,20 @@ func (index *density_index) close() {
 	}
 }
 
-// start forgets the previous database and begins counting another one.
-func (index *density_index) start(path string) {
+// start begins counting. It forgets the adjustments for edits.
+func (index *density_index) start(path string, max_accuracy float64) {
 	ctx, cancel := context.WithCancel(context.Background())
 	index.mutex.Lock()
 	if index.cancel != nil {
 		index.cancel()
 	}
 	index.cancel = cancel
-	index.device_ids = nil
-	index.counts = nil
+	if path != index.path {
+		index.device_ids = nil
+		index.counts = nil
+	}
+	index.path = path
+	index.max_accuracy = max_accuracy
 	index.adjustments = nil
 	index.loading = true
 	index.version++
@@ -73,7 +83,7 @@ func (index *density_index) start(path string) {
 
 	go func() {
 		defer cancel()
-		err := index.load(ctx, path)
+		err := index.load(ctx, path, max_accuracy)
 		index.update(ctx, func() { index.loading = false })
 		if err != nil && ctx.Err() == nil {
 			log.Printf("Counting the points in %s: %v", path, err)
@@ -89,6 +99,9 @@ func (index *density_index) adjust(points []trkpt, direction int32) {
 		index.adjustments = make(map[string]map[int64]int32)
 	}
 	for _, point := range points {
+		if point.accuracy > index.max_accuracy {
+			continue
+		}
 		device := index.adjustments[point.device_id]
 		if device == nil {
 			device = make(map[int64]int32)
@@ -137,7 +150,7 @@ func (index *density_index) update(ctx context.Context, change func()) {
 	index.changed()
 }
 
-func (index *density_index) load(ctx context.Context, path string) error {
+func (index *density_index) load(ctx context.Context, path string, max_accuracy float64) error {
 	connection, err := open_database(path, "ro")
 	if err != nil {
 		return err
@@ -149,41 +162,59 @@ func (index *density_index) load(ctx context.Context, path string) error {
 		return err
 	}
 	index.update(ctx, func() {
-		index.device_ids = device_ids
-		index.counts = make([][]density_count, len(device_ids))
+		if !slices.Equal(index.device_ids, device_ids) {
+			index.device_ids = device_ids
+			index.counts = make([][]density_count, len(device_ids))
+		}
 	})
 
-	latest, found, err := select_time_before(ctx, connection, device_ids, 1<<62, default_max_accuracy)
+	latest, found, err := select_time_before(ctx, connection, device_ids, 1<<62, max_accuracy)
 	if err != nil {
 		return err
 	}
+	// The counts from this bucket onwards are new.
+	counted := int64(math.MaxInt64)
 	for found {
 		// Buckets must not be split between two queries.
 		end := (latest/density_bucket + 1) * density_bucket
 		start := end - density_step
 		batch := make([][]density_count, len(device_ids))
 		for position, device_id := range device_ids {
-			batch[position], err = select_density(ctx, connection, device_id, start, end)
+			batch[position], err = select_density(ctx, connection, device_id, start, end, max_accuracy)
 			if err != nil {
 				return err
 			}
 		}
+		first := start / density_bucket
 		index.update(ctx, func() {
 			for position := range batch {
 				// A new slice, since the old one may be in use for drawing.
-				joined := make([]density_count, 0, len(batch[position])+len(index.counts[position]))
+				old := index.counts[position]
+				joined := make([]density_count, 0, len(batch[position])+len(old))
+				joined = append(joined, old[:len(old)-len(counts_from(old, first))]...)
 				joined = append(joined, batch[position]...)
-				joined = append(joined, index.counts[position]...)
+				joined = append(joined, counts_from(old, counted)...)
 				index.counts[position] = joined
 			}
 		})
+		counted = first
 		// This skips over any long period without points.
-		latest, found, err = select_time_before(ctx, connection, device_ids, start, default_max_accuracy)
+		latest, found, err = select_time_before(ctx, connection, device_ids, start, max_accuracy)
 		if err != nil {
 			return err
 		}
 	}
+	index.update(ctx, func() {
+		for position := range index.counts {
+			index.counts[position] = counts_from(index.counts[position], counted)
+		}
+	})
 	return nil
+}
+
+// counts_from returns the counts from a bucket onwards.
+func counts_from(counts []density_count, number int64) []density_count {
+	return counts[sort.Search(len(counts), func(index int) bool { return counts[index].number >= number }):]
 }
 
 func select_density(
@@ -192,17 +223,18 @@ func select_density(
 	device_id string,
 	start_time int64,
 	end_time int64,
+	max_accuracy float64,
 ) ([]density_count, error) {
 	rows, err := connection.QueryContext(
 		ctx,
 		`
 		SELECT time / ? AS number, count(*)
 		FROM trkpt
-		WHERE device_id = ? AND time >= ? AND time < ? AND accuracy <= ? AND deleted = 0
+		WHERE device_id = ? AND time >= ? AND time < ? AND coalesce(accuracy, 9e999) <= ? AND deleted = 0
 		GROUP BY number
 		ORDER BY number ASC
 		`,
-		density_bucket, device_id, start_time, end_time, default_max_accuracy,
+		density_bucket, device_id, start_time, end_time, max_accuracy,
 	)
 	if err != nil {
 		return nil, err

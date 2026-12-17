@@ -109,7 +109,7 @@ func must_exec(t *testing.T, connection *sql.DB, query string, arguments ...any)
 
 func count_in_area(t *testing.T, connection *sql.DB, bounds area) int {
 	t.Helper()
-	found, err := select_trkpts_in_area(t.Context(), connection, bounds, default_max_accuracy)
+	found, err := select_trkpts_in_area(t.Context(), connection, bounds)
 	if err != nil {
 		t.Fatal(err)
 	}

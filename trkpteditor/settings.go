@@ -16,14 +16,16 @@ type settings struct {
 	DarkMode       bool `json:"dark_mode"`
 	HideHomepoints bool `json:"hide_homepoints"`
 	// This is from before the timeline was a panel. It is only read.
-	HideTimeline bool                     `json:"hide_timeline,omitempty"`
-	BrushRadius  float32                  `json:"brush_radius"`
-	TileURL      string                   `json:"tile_url"`
-	Panels       map[panel_id]panel_state `json:"panels"`
-	LeftDock     saved_dock               `json:"left_dock"`
-	RightDock    saved_dock               `json:"right_dock"`
-	BottomDock   saved_dock               `json:"bottom_dock"`
-	Floating     []panel_id               `json:"floating"`
+	HideTimeline bool    `json:"hide_timeline,omitempty"`
+	BrushRadius  float32 `json:"brush_radius"`
+	// In meters, or 0 for no limit. It's missing from older files.
+	MaxAccuracy *float64                 `json:"max_accuracy,omitempty"`
+	TileURL     string                   `json:"tile_url"`
+	Panels      map[panel_id]panel_state `json:"panels"`
+	LeftDock    saved_dock               `json:"left_dock"`
+	RightDock   saved_dock               `json:"right_dock"`
+	BottomDock  saved_dock               `json:"bottom_dock"`
+	Floating    []panel_id               `json:"floating"`
 	// The latest is first.
 	Recent []string `json:"recent,omitempty"`
 	// This is only in the file, and not in current_settings.
@@ -165,10 +167,17 @@ func (gui *editor) current_settings() settings {
 	for id, current_panel := range gui.panels.panels {
 		current.Panels[id] = current_panel.state
 	}
-	// This one only opens when it is needed.
-	zone_state := current.Panels[panel_time_zone]
-	zone_state.IsOpen = false
-	current.Panels[panel_time_zone] = zone_state
+	for _, id := range popup_panels {
+		state := current.Panels[id]
+		state.IsOpen = false
+		current.Panels[id] = state
+	}
+	max_accuracy := gui.max_accuracy
+	if max_accuracy == any_accuracy {
+		// Infinity can't be written as JSON.
+		max_accuracy = 0
+	}
+	current.MaxAccuracy = &max_accuracy
 	return current
 }
 
@@ -249,6 +258,13 @@ func (gui *editor) apply_settings(saved *settings) {
 		gui.view.brush_radius = saved.BrushRadius
 		gui.view.resize_brush(1)
 	}
+	if limit := saved.MaxAccuracy; limit != nil && *limit >= 0 {
+		gui.max_accuracy = any_accuracy
+		if *limit > 0 {
+			gui.max_accuracy = *limit
+		}
+		gui.source.set_max_accuracy(gui.max_accuracy)
+	}
 	gui.recent = slices.DeleteFunc(slices.Clone(saved.Recent), func(path string) bool { return path == "" })
 	gui.recent = gui.recent[:min(len(gui.recent), recent_limit)]
 	needs_arranging := saved.rename_old_panels()
@@ -315,7 +331,7 @@ func (gui *editor) apply_settings(saved *settings) {
 	}
 	// A panel that was added in a newer version isn't in the file.
 	for _, id := range gui.panels.order {
-		if placed[id] || id == panel_time_zone {
+		if placed[id] || slices.Contains(popup_panels, id) {
 			continue
 		}
 		side := gui.panels.docks()[usual[id]]

@@ -49,6 +49,7 @@ type segment_check struct {
 	device_id string
 	first     int64
 	last      int64
+	accuracy  float64
 }
 
 func (selected *selection) count(is_erased bool) int {
@@ -249,15 +250,16 @@ func (gui *editor) check_segment() {
 	check := segment_check{
 		view: gui.current, version: gui.edits.version,
 		device_id: device.device_id, first: first.time, last: last.time,
+		accuracy: gui.max_accuracy,
 	}
 	if selected.check != nil && *selected.check == check {
 		return
 	}
 	selected.is_one_segment = false
 	selected.check = &check
-	path, edits := gui.current.path, gui.edits.time_edits(device.device_id)
+	path, edits := gui.current.path, gui.edits.time_edits(device.device_id, gui.max_accuracy)
 	gui.run_in_background(func() func() {
-		is_one, err := is_same_segment(path, check.device_id, check.first, check.last, edits)
+		is_one, err := is_same_segment(path, check.device_id, check.first, check.last, check.accuracy, edits)
 		return func() {
 			if selected.check == &check {
 				selected.is_one_segment = is_one && err == nil

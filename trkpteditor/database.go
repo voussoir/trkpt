@@ -57,6 +57,7 @@ type trkpt struct {
 	lat      float64
 	lon      float64
 	provider sql.NullString
+	// This is any_accuracy if the database doesn't have one.
 	accuracy float64
 	ele      sql.NullFloat64
 	sat      sql.NullInt64
@@ -65,8 +66,9 @@ type trkpt struct {
 	deleted int64
 }
 
+// In SQLite, 9e999 is infinity.
 const trkpt_columns = "trkpt.id, trkpt.device_id, trkpt.time, trkpt.lat, trkpt.lon, " +
-	"trkpt.provider, trkpt.accuracy, trkpt.ele, trkpt.sat, trkpt.deleted"
+	"trkpt.provider, coalesce(trkpt.accuracy, 9e999), trkpt.ele, trkpt.sat, trkpt.deleted"
 
 type area struct {
 	north float64
@@ -189,7 +191,6 @@ func select_trkpts_in_area(
 	ctx context.Context,
 	connection *sql.DB,
 	bounds area,
-	max_accuracy float64,
 ) ([]trkpt, error) {
 	rows, err := connection.QueryContext(
 		ctx,
@@ -205,11 +206,10 @@ func select_trkpts_in_area(
 			AND trkpt.lon <= ?2
 			AND trkpt.lat >= ?3
 			AND trkpt.lat <= ?4
-			AND trkpt.accuracy <= ?5
 			AND trkpt.deleted IS NOT NULL
 		ORDER BY trkpt.device_id ASC, trkpt.time ASC
 		`,
-		bounds.west, bounds.east, bounds.south, bounds.north, max_accuracy,
+		bounds.west, bounds.east, bounds.south, bounds.north,
 	)
 	if err != nil {
 		return nil, err
@@ -225,17 +225,16 @@ func select_trkpts_between(
 	device_id string,
 	start_time int64,
 	end_time int64,
-	max_accuracy float64,
 ) ([]trkpt, error) {
 	rows, err := connection.QueryContext(
 		ctx,
 		`
 		SELECT `+trkpt_columns+`
 		FROM trkpt
-		WHERE device_id = ? AND time >= ? AND time < ? AND accuracy <= ? AND deleted IS NOT NULL
+		WHERE device_id = ? AND time >= ? AND time < ? AND deleted IS NOT NULL
 		ORDER BY time ASC
 		`,
-		device_id, start_time, end_time, max_accuracy,
+		device_id, start_time, end_time,
 	)
 	if err != nil {
 		return nil, err
@@ -276,7 +275,7 @@ func select_time_before(
 ) (latest int64, found bool, err error) {
 	const query = `
 		SELECT time FROM trkpt
-		WHERE device_id = ? AND time < ? AND accuracy <= ? AND deleted = 0
+		WHERE device_id = ? AND time < ? AND coalesce(accuracy, 9e999) <= ? AND deleted = 0
 		ORDER BY time DESC LIMIT 1
 	`
 	for _, device_id := range device_ids {
@@ -306,7 +305,7 @@ func select_time_from(
 ) (earliest int64, found bool, err error) {
 	const query = `
 		SELECT time FROM trkpt
-		WHERE device_id = ? AND time >= ? AND accuracy <= ? AND deleted = 0
+		WHERE device_id = ? AND time >= ? AND coalesce(accuracy, 9e999) <= ? AND deleted = 0
 		ORDER BY time ASC LIMIT 1
 	`
 	for _, device_id := range device_ids {
@@ -363,7 +362,7 @@ func walk_times(
 
 	rows, err := connection.QueryContext(ctx, `
 		SELECT time FROM trkpt
-		WHERE device_id = ? AND time `+comparison+` ? AND accuracy <= ? AND deleted = 0
+		WHERE device_id = ? AND time `+comparison+` ? AND coalesce(accuracy, 9e999) <= ? AND deleted = 0
 		ORDER BY time `+order, device_id, from, max_accuracy)
 	if err != nil {
 		return err
@@ -425,7 +424,9 @@ func select_trip_bounds(
 
 // is_same_segment is whether one of a device's points can be reached from an earlier
 // one without a gap longer than stop_over_threshold.
-func is_same_segment(path string, device_id string, first int64, last int64, edits time_edits) (bool, error) {
+func is_same_segment(
+	path string, device_id string, first int64, last int64, max_accuracy float64, edits time_edits,
+) (bool, error) {
 	connection, err := open_database(path, "ro")
 	if err != nil {
 		return false, err
@@ -433,7 +434,7 @@ func is_same_segment(path string, device_id string, first int64, last int64, edi
 	defer connection.Close()
 	reached := first
 	err = walk_times(
-		context.Background(), connection, device_id, first, true, default_max_accuracy, edits,
+		context.Background(), connection, device_id, first, true, max_accuracy, edits,
 		func(moment int64) bool {
 			if moment-reached > stop_over_threshold {
 				return false
@@ -445,10 +446,11 @@ func is_same_segment(path string, device_id string, first int64, last int64, edi
 	return reached >= last, err
 }
 
-// select_absences returns the time of a point that is missing from each part of a
-// track where some are. Only gaps up to stop_over_threshold are looked at.
-func select_absences(ctx context.Context, connection *sql.DB, track device_track, max_accuracy float64) ([]int64, error) {
-	var absences []int64
+// select_absences returns a point that is missing from each part of a track where some
+// are, which is the most accurate one. Only gaps up to stop_over_threshold are looked
+// at.
+func select_absences(ctx context.Context, connection *sql.DB, track device_track) ([]absence, error) {
+	var absences []absence
 	points := track.points
 	for first := 0; first < len(points); {
 		last := first + 1
@@ -456,30 +458,57 @@ func select_absences(ctx context.Context, connection *sql.DB, track device_track
 			last++
 		}
 		if last-first > 1 {
-			next := first + 1
-			err := walk_times(
-				ctx, connection, track.device_id, points[first].time, true, max_accuracy, time_edits{},
-				func(moment int64) bool {
-					if moment >= points[last-1].time {
-						return false
-					}
-					for points[next].time < moment {
-						next++
-					}
-					is_noted := len(absences) > 0 && absences[len(absences)-1] > points[next-1].time
-					if points[next].time != moment && !is_noted {
-						absences = append(absences, moment)
-					}
-					return true
-				},
-			)
+			found, err := select_absences_during(ctx, connection, track.device_id, points[first:last])
 			if err != nil {
 				return nil, err
 			}
+			absences = append(absences, found...)
 		}
 		first = last
 	}
 	return absences, nil
+}
+
+func select_absences_during(
+	ctx context.Context,
+	connection *sql.DB,
+	device_id string,
+	points []trkpt,
+) ([]absence, error) {
+	rows, err := connection.QueryContext(
+		ctx,
+		`
+		SELECT time, coalesce(accuracy, 9e999) FROM trkpt
+		WHERE device_id = ? AND time > ? AND time < ? AND deleted = 0
+		ORDER BY time ASC
+		`,
+		device_id, points[0].time, points[len(points)-1].time,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var absences []absence
+	next := 1
+	for rows.Next() {
+		var missing absence
+		if err := rows.Scan(&missing.time, &missing.accuracy); err != nil {
+			return nil, err
+		}
+		for points[next].time < missing.time {
+			next++
+		}
+		if points[next].time == missing.time {
+			continue
+		}
+		last := len(absences) - 1
+		if last < 0 || absences[last].time < points[next-1].time {
+			absences = append(absences, missing)
+		} else if missing.accuracy < absences[last].accuracy {
+			absences[last] = missing
+		}
+	}
+	return absences, rows.Err()
 }
 
 type homepoint struct {

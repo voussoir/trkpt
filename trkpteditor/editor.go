@@ -87,10 +87,19 @@ type editor struct {
 	// The points that would be showing if they weren't erased.
 	erased_tracks *track_layer
 
-	edits  *edit_log
-	stroke *stroke
-	drag   object_drag
-	// Waiting for a second point, to interpolate or straighten.
+	// Points that are less accurate than this are hidden.
+	max_accuracy float64
+	// How many more points would be showing without that.
+	inaccurate_count int
+	accuracy         accuracy_panel
+	// Whether the limit has changed, but the slider hasn't been let go yet.
+	is_accuracy_changing bool
+	// The tracks that were unticked before that.
+	accuracy_hidden []track_span
+
+	edits            *edit_log
+	stroke           *stroke
+	drag             object_drag
 	selection        selection
 	home_form        home_form
 	was_in_home_form bool
@@ -165,6 +174,7 @@ func new_editor(view *map_view, source *loader, density *density_index, shaper *
 		set_menu_enabled:  func(menu_action, bool) {},
 		set_menu_checked:  func(menu_action, bool) {},
 		location:          time.Local,
+		max_accuracy:      default_max_accuracy,
 	}
 	gui.edits = new_edit_log()
 	gui.erased_tracks = new_track_layer()
@@ -194,6 +204,7 @@ func (gui *editor) add_panels() {
 	timeline.header = gui.layout_timeline_header
 	timeline.header_width = timeline_header_dp
 	gui.panels.add(panel_time_zone, "Time zone", 320, 360, gui.layout_zones_panel)
+	gui.panels.add(panel_accuracy, "Accuracy filter", 300, 120, gui.layout_accuracy_panel)
 	gui.reset_panels()
 }
 
@@ -210,8 +221,9 @@ func (gui *editor) reset_panels() {
 	gui.panels.bottom = dock{Size: 110, Groups: []*dock_group{
 		{Panels: []panel_id{panel_timeline}, Active: panel_timeline, Weight: 1},
 	}}
-	// This only opens from the button on the timeline.
-	gui.panels.panels[panel_time_zone].state.IsOpen = false
+	for _, id := range popup_panels {
+		gui.panels.panels[id].state.IsOpen = false
+	}
 }
 
 // show_time_zones opens the list at the right, above the timeline if that is at
@@ -401,6 +413,10 @@ func (gui *editor) handle_result(result *load_result) {
 		return
 	}
 
+	if result.view.max_accuracy != gui.max_accuracy {
+		// It was changed in the meantime.
+		result.view.filter_accuracy(gui.max_accuracy)
+	}
 	gui.view.cancel()
 	was_shown := gui.times
 	if result.view.area != nil && len(result.view.tracks) == 0 {
@@ -424,15 +440,14 @@ func (gui *editor) handle_result(result *load_result) {
 		gui.devices = nil
 		gui.history = nil
 		gui.deselect()
-		gui.density.start(result.view.path)
+		gui.density.start(result.view.path, gui.max_accuracy)
 		gui.update_title()
 		gui.add_recent(result.view.path)
 	} else if was_changed {
 		// Another program has written to the file. What was just read is up to
 		// date, but nothing from before is.
 		gui.edits.forget_saved()
-		gui.density.start(result.view.path)
-		gui.adjust_density_for_unsaved()
+		gui.count_density()
 	}
 	gui.update_devices(result.view.device_ids)
 	if gui.wanted == nil {
@@ -488,9 +503,11 @@ func (gui *editor) refresh_shown() {
 	var erased []device_track
 	gui.shown = nil
 	gui.stats = nil
+	gui.inaccurate_count = 0
 	gui.view.searched_area = nil
 	if gui.current != nil {
 		gui.view.searched_area = gui.current.area
+		gui.inaccurate_count = gui.count_inaccurate()
 		for device_index, device := range gui.devices {
 			if !device.is_visible {
 				continue
@@ -630,6 +647,7 @@ func (gui *editor) layout(gtx layout.Context) layout.Dimensions {
 	gui.handle_loading()
 	gui.handle_keys(gtx)
 	gui.handle_editing(gtx)
+	gui.handle_accuracy(gtx)
 	gui.update_menu()
 	gui.view.can_search = gui.current != nil
 
@@ -692,12 +710,18 @@ func (gui *editor) update_menu() {
 	for action, id := range menu_panels {
 		gui.set_menu_checked(action, gui.panels.is_open(id))
 	}
+	gui.set_menu_enabled(menu_accuracy, gui.current != nil)
+	gui.set_menu_checked(menu_accuracy, gui.panels.is_visible(panel_accuracy))
 	gui.set_menu_checked(menu_dark_mode, theme.is_dark)
 	gui.set_menu_checked(menu_hide_panels, gui.panels.is_hidden)
 }
 
 func (gui *editor) handle_menu(action menu_action) {
 	camera := &gui.view.camera
+	if action == menu_accuracy {
+		gui.toggle_accuracy_panel()
+		return
+	}
 	if id, ok := menu_panels[action]; ok {
 		if gui.panels.is_open(id) && !gui.panels.is_hidden {
 			gui.panels.hide(id)
@@ -868,6 +892,8 @@ func (gui *editor) layout_status(gtx layout.Context) layout.Dimensions {
 		message = gui.notice
 	case gui.current == nil:
 		message = "Open a trkpt database to begin."
+	case len(gui.shown) == 0 && gui.inaccurate_count > 0 && !gui.has_accurate():
+		message = "Every point here is hidden by the accuracy filter."
 	case len(gui.shown) == 0 && len(gui.current.tracks) > 0:
 		message = "Every point in this range is hidden or erased."
 	case gui.is_here() && len(gui.current.tracks) == 0:

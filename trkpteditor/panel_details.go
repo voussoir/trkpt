@@ -40,7 +40,11 @@ func point_details(point trkpt, location *time.Location) []detail {
 	if point.ele.Valid {
 		details = append(details, detail{"Elevation", fmt.Sprintf("%.1f m", point.ele.Float64)})
 	}
-	details = append(details, detail{"Accuracy", fmt.Sprintf("%.1f m", point.accuracy)})
+	accuracy := "Unknown"
+	if point.accuracy != any_accuracy {
+		accuracy = fmt.Sprintf("%.1f m", point.accuracy)
+	}
+	details = append(details, detail{"Accuracy", accuracy})
 	if point.sat.Valid {
 		details = append(details, detail{"Satellites", strconv.FormatInt(point.sat.Int64, 10)})
 	}

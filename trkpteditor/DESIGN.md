@@ -127,6 +127,19 @@ When a database is opened, today is loaded. If today has no points, the most rec
 - Typed times give exact ranges.
 - Days and times use the computer's time zone until another is chosen. The zone in use is always shown, and daylight saving changes are respected.
 
+### By accuracy
+
+Each point has an accuracy, which is how far away it could really be. A smaller number is better. Points that are less accurate than a limit are hidden, as in trkpt, which helps with junk from a poor signal.
+
+- The button before the start and end times shows the limit, such as **30 m or better**, and opens a slider. It's in the View menu too, for when the timeline is too narrow for the button. The map changes while the slider moves.
+- The limit starts at 30 m, trkpt's default. It's remembered between runs, and Back doesn't change it.
+- Next to the button is how many points are hidden because of it, from the visible devices in the range of times or the area. Deleted points aren't included.
+- The days, the timeline and the tracks only include points that are accurate enough. Hiding points can leave a gap of more than 5 minutes, which splits a track in two.
+- Hidden points can't be selected, edited or exported. Straighten leaves them where they are.
+- Points without an accuracy are only shown with **Any accuracy**.
+
+Every point in the range is loaded, and the filter is applied in memory, so moving the slider doesn't read the database. The counts for the days and the timeline are read again once it's let go. Until each part is ready, it keeps its old counts.
+
 ### By place: When was I here
 
 1. Move the map to a place, by panning or choosing a homepoint.
@@ -176,7 +189,6 @@ Back doesn't affect edits, which have Undo. Changing what's shown never discards
 - On a touchpad, swiping with two fingers pans and pinching zooms. On the timeline, swiping sideways pans, swiping up or down does nothing, and pinching zooms. Holding Ctrl (or Cmd on a Mac) while scrolling always zooms. Gio doesn't report pinches or the kind of device, so `touchpad_windows.go` and `touchpad_darwin.m` do. Windows sends the same messages for a wheel and a swipe, but it also reports when fingers are on a touchpad, so scrolling just after that is a swipe. The size of the steps isn't used, because many mice have smooth wheels. This needs a precision touchpad, which most laptops have. Others zoom like a wheel.
 - The start and end of each segment are marked, and lines break at gaps over 5 minutes.
 - Individual points can be selected from zoom 16, as in trkpt. The eraser works at any zoom.
-- The accuracy filter starts at 30 m, trkpt's default. Points it hides can't be edited.
 - Tiles are cached on disk. While a tile loads, a scaled-up tile from a lower zoom is shown.
 - OSM's tile policy requires attribution, a User-Agent that identifies the program, and caching, and forbids bulk downloading. The tile URL is configurable.
 - The User-Agent is `voussoir/trkpteditor v0.1.0`, with the number taken from `VERSION`.
@@ -314,7 +326,7 @@ The schema is defined in `Database.kt`. The editor opens only version 3 database
 Two behaviors to handle, both confirmed with SQLite:
 
 1. **The R-tree is approximate.** It stores 32-bit values, so a current timestamp became a range 262 seconds wide, and positions were off by about a meter. **When was I here** can use it to narrow down the points, but must then check the exact `lat` and `lon`. Time ranges must use the `(device_id, time)` index.
-2. **Deleted points still reserve their timestamp.** `UNIQUE (device_id, time)` includes them, so interpolating at the time of a deleted point fails. The editor uses the nearest free millisecond. It checks again while saving, because points that aren't accurate enough to show also use up their times.
+2. **Deleted points still reserve their timestamp.** `UNIQUE (device_id, time)` includes them, so interpolating at the time of a deleted point fails. The editor uses the nearest free millisecond. It checks again while saving, because another program could have added points since then.
 
 ### Merging again later
 

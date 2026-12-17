@@ -10,7 +10,7 @@ func count_points(t *testing.T, path string) density_snapshot {
 	t.Helper()
 	index := new_density_index(func() {})
 	t.Cleanup(index.close)
-	index.start(path)
+	index.start(path, default_max_accuracy)
 	wait_until(t, "the count", func() bool { return !index.snapshot().loading })
 	return index.snapshot()
 }

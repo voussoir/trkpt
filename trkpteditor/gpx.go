@@ -58,7 +58,9 @@ func write_gpx(destination io.Writer, name string, tracks []device_track) error 
 			if point.ele.Valid {
 				write("\t\t\t\t<ele>%s</ele>\n", format_float(point.ele.Float64))
 			}
-			write("\t\t\t\t<accuracy>%s</accuracy>\n", format_float(point.accuracy))
+			if point.accuracy != any_accuracy {
+				write("\t\t\t\t<accuracy>%s</accuracy>\n", format_float(point.accuracy))
+			}
 			if point.sat.Valid {
 				write("\t\t\t\t<sat>%d</sat>\n", point.sat.Int64)
 			}

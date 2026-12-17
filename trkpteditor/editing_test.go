@@ -634,7 +634,7 @@ func TestSavingManyPointsIsFast(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	points, err := select_trkpts_between(t.Context(), connection, "phone", 0, 1<<40, default_max_accuracy)
+	points, err := select_trkpts_between(t.Context(), connection, "phone", 0, 1<<40)
 	connection.Close()
 	if err != nil {
 		t.Fatal(err)

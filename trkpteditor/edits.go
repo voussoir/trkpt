@@ -139,8 +139,9 @@ func (log *edit_log) unsaved_count() int {
 	return len(log.unsaved_points) + len(log.unsaved_homes)
 }
 
-// time_edits returns the unsaved changes to which times a device has points at.
-func (log *edit_log) time_edits(device_id string) time_edits {
+// time_edits returns the unsaved changes to which times a device has points at that
+// are accurate enough.
+func (log *edit_log) time_edits(device_id string, max_accuracy float64) time_edits {
 	edits := time_edits{erased: make(map[int64]bool)}
 	for id := range log.unsaved_points {
 		point := log.points[id]
@@ -148,7 +149,7 @@ func (log *edit_log) time_edits(device_id string) time_edits {
 		case point.device_id != device_id:
 		case point.deleted != 0:
 			edits.erased[point.time] = true
-		default:
+		case point.accuracy <= max_accuracy:
 			edits.existing = append(edits.existing, point.time)
 		}
 	}

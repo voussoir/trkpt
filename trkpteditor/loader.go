@@ -27,8 +27,13 @@ type loaded_view struct {
 	path       string
 	device_ids []string
 	homepoints []homepoint
-	tracks     []device_track
-	times      time_range
+	// Every point that was loaded.
+	all_tracks []device_track
+	// The points that are accurate enough, and the ones that aren't.
+	tracks       []device_track
+	inaccurate   []device_track
+	max_accuracy float64
+	times        time_range
 	// What the file was like just before it was read.
 	fingerprint file_fingerprint
 
@@ -37,6 +42,8 @@ type loaded_view struct {
 	// The track can leave the area and come back. This has the time of one point
 	// from each time that each device did, in order.
 	absences map[string][]int64
+	// The same, before leaving out the ones that aren't accurate enough.
+	all_absences map[string][]absence
 
 	// Whether there are visible points before and after the range.
 	has_previous bool
@@ -84,6 +91,8 @@ type loader struct {
 	cancel  context.CancelFunc
 	loading bool
 	result  *load_result
+	// This is for choosing what to load. Every point is loaded.
+	max_accuracy float64
 }
 
 type load_result struct {
@@ -92,7 +101,7 @@ type load_result struct {
 }
 
 func new_loader(changed func()) *loader {
-	return &loader{now: time.Now, changed: changed}
+	return &loader{now: time.Now, changed: changed, max_accuracy: default_max_accuracy}
 }
 
 // A load_job reads one thing. The view it is given has the devices filled in.
@@ -101,7 +110,11 @@ type load_job func(ctx context.Context, connection *sql.DB, view *loaded_view) e
 // open_latest loads today, or the latest day with points if today has none.
 func (source *loader) open_latest(path string, location *time.Location) {
 	source.start(path, func(ctx context.Context, connection *sql.DB, view *loaded_view) error {
-		chosen, err := source.choose_latest(ctx, connection, view.device_ids, location)
+		chosen, err := source.choose_latest(ctx, connection, view.device_ids, view.max_accuracy, location)
+		if errors.Is(err, err_no_points) {
+			// It's better to open the database anyway, so that the limit can be changed.
+			chosen, err = source.choose_latest(ctx, connection, view.device_ids, any_accuracy, location)
+		}
 		if err != nil {
 			return err
 		}
@@ -115,11 +128,12 @@ func (source *loader) choose_latest(
 	ctx context.Context,
 	connection *sql.DB,
 	device_ids []string,
+	max_accuracy float64,
 	location *time.Location,
 ) (day, error) {
 	today := day_from_time(source.now().In(location))
 	times := today.times(location)
-	first, found, err := select_time_from(ctx, connection, device_ids, times.start, default_max_accuracy)
+	first, found, err := select_time_from(ctx, connection, device_ids, times.start, max_accuracy)
 	if err != nil {
 		return day{}, err
 	}
@@ -127,14 +141,14 @@ func (source *loader) choose_latest(
 		return today, nil
 	}
 
-	latest, found, err := select_time_before(ctx, connection, device_ids, times.start, default_max_accuracy)
+	latest, found, err := select_time_before(ctx, connection, device_ids, times.start, max_accuracy)
 	if err != nil {
 		return day{}, err
 	}
 	if !found {
 		// A phone with the wrong date could have only recorded points that
 		// appear to be in the future.
-		latest, found, err = select_time_before(ctx, connection, device_ids, math.MaxInt64, default_max_accuracy)
+		latest, found, err = select_time_before(ctx, connection, device_ids, math.MaxInt64, max_accuracy)
 		if err != nil {
 			return day{}, err
 		}
@@ -157,7 +171,7 @@ func (source *loader) open_times(path string, times time_range, move map_move) {
 // that only have points from hidden devices are skipped.
 func (source *loader) open_previous_day(path string, before int64, hidden map[string]bool, location *time.Location) {
 	source.start(path, func(ctx context.Context, connection *sql.DB, view *loaded_view) error {
-		latest, found, err := select_time_before(ctx, connection, without_hidden(view.device_ids, hidden), before, default_max_accuracy)
+		latest, found, err := select_time_before(ctx, connection, without_hidden(view.device_ids, hidden), before, view.max_accuracy)
 		return read_day_of(ctx, connection, view, latest, found, err, location)
 	})
 }
@@ -165,7 +179,7 @@ func (source *loader) open_previous_day(path string, before int64, hidden map[st
 // open_next_day loads the first day with points at or after the given time.
 func (source *loader) open_next_day(path string, from int64, hidden map[string]bool, location *time.Location) {
 	source.start(path, func(ctx context.Context, connection *sql.DB, view *loaded_view) error {
-		earliest, found, err := select_time_from(ctx, connection, without_hidden(view.device_ids, hidden), from, default_max_accuracy)
+		earliest, found, err := select_time_from(ctx, connection, without_hidden(view.device_ids, hidden), from, view.max_accuracy)
 		return read_day_of(ctx, connection, view, earliest, found, err, location)
 	})
 }
@@ -206,7 +220,7 @@ func (source *loader) open_area(path string, bounds area) {
 		var points []trkpt
 		parts := bounds.split()
 		for _, part := range parts {
-			found, err := select_trkpts_in_area(ctx, connection, part, default_max_accuracy)
+			found, err := select_trkpts_in_area(ctx, connection, part)
 			if err != nil {
 				return err
 			}
@@ -221,16 +235,14 @@ func (source *loader) open_area(path string, bounds area) {
 			})
 		}
 		view.area = &bounds
-		view.tracks = split_by_device(points, view.device_ids)
-		// This includes erased points, so that they can be restored.
-		view.times = times_of_tracks(view.tracks)
-		view.absences = make(map[string][]int64)
-		for _, track := range view.tracks {
-			absences, err := select_absences(ctx, connection, track, default_max_accuracy)
+		view.all_tracks = split_by_device(points, view.device_ids)
+		view.all_absences = make(map[string][]absence)
+		for _, track := range view.all_tracks {
+			absences, err := select_absences(ctx, connection, track)
 			if err != nil {
 				return err
 			}
-			view.absences[track.device_id] = absences
+			view.all_absences[track.device_id] = absences
 		}
 		return nil
 	})
@@ -240,7 +252,7 @@ func (source *loader) open_area(path string, bounds area) {
 func (source *loader) open_trip(path string, device_id string, start_time int64, end_time int64, edits time_edits) {
 	source.start(path, func(ctx context.Context, connection *sql.DB, view *loaded_view) error {
 		first, last, err := select_trip_bounds(
-			ctx, connection, device_id, start_time, end_time, default_max_accuracy, edits,
+			ctx, connection, device_id, start_time, end_time, view.max_accuracy, edits,
 		)
 		if err != nil {
 			return err
@@ -254,13 +266,13 @@ func read_times(ctx context.Context, connection *sql.DB, view *loaded_view, time
 	view.times = times
 	for index, device_id := range view.device_ids {
 		points, err := select_trkpts_between(
-			ctx, connection, device_id, times.start, times.end, default_max_accuracy,
+			ctx, connection, device_id, times.start, times.end,
 		)
 		if err != nil {
 			return err
 		}
 		if len(points) > 0 {
-			view.tracks = append(view.tracks, device_track{
+			view.all_tracks = append(view.all_tracks, device_track{
 				device_id:    device_id,
 				device_index: index,
 				points:       points,
@@ -270,13 +282,13 @@ func read_times(ctx context.Context, connection *sql.DB, view *loaded_view, time
 
 	var err error
 	_, view.has_previous, err = select_time_before(
-		ctx, connection, view.device_ids, times.start, default_max_accuracy,
+		ctx, connection, view.device_ids, times.start, view.max_accuracy,
 	)
 	if err != nil {
 		return err
 	}
 	_, view.has_next, err = select_time_from(
-		ctx, connection, view.device_ids, times.end, default_max_accuracy,
+		ctx, connection, view.device_ids, times.end, view.max_accuracy,
 	)
 	return err
 }
@@ -338,6 +350,12 @@ func (source *loader) abandon() {
 	source.result = nil
 }
 
+func (source *loader) set_max_accuracy(limit float64) {
+	source.mutex.Lock()
+	defer source.mutex.Unlock()
+	source.max_accuracy = limit
+}
+
 func (source *loader) is_loading() bool {
 	source.mutex.Lock()
 	defer source.mutex.Unlock()
@@ -363,11 +381,12 @@ func (source *loader) start(path string, job load_job) {
 	source.cancel = cancel
 	source.loading = true
 	source.result = nil
+	max_accuracy := source.max_accuracy
 	source.mutex.Unlock()
 
 	go func() {
 		defer cancel()
-		view, err := source.load(ctx, path, job)
+		view, err := source.load(ctx, path, max_accuracy, job)
 
 		source.mutex.Lock()
 		// Once a newer load has begun, this context is always cancelled.
@@ -383,7 +402,9 @@ func (source *loader) start(path string, job load_job) {
 	}()
 }
 
-func (source *loader) load(ctx context.Context, path string, job load_job) (*loaded_view, error) {
+func (source *loader) load(
+	ctx context.Context, path string, max_accuracy float64, job load_job,
+) (*loaded_view, error) {
 	fingerprint, err := fingerprint_file(path)
 	if err != nil {
 		return nil, fmt.Errorf("could not open %s: %w", filepath.Base(path), err)
@@ -394,7 +415,7 @@ func (source *loader) load(ctx context.Context, path string, job load_job) (*loa
 	}
 	defer connection.Close()
 
-	view := &loaded_view{path: path, fingerprint: fingerprint}
+	view := &loaded_view{path: path, fingerprint: fingerprint, max_accuracy: max_accuracy}
 	read := func() error {
 		view.device_ids, err = select_device_ids(ctx, connection)
 		if err != nil {
@@ -412,5 +433,6 @@ func (source *loader) load(ctx context.Context, path string, job load_job) (*loa
 		}
 		return nil, fmt.Errorf("could not read %s: %w", filepath.Base(path), err)
 	}
+	view.filter_accuracy(max_accuracy)
 	return view, nil
 }
