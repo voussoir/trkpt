@@ -125,6 +125,34 @@ func (gui *editor) toggle_points(points map[int64]bool) {
 	gui.refresh_selection()
 }
 
+// select_all selects every point that is showing, except on locked devices. They don't
+// have to be within the part of the map that's in view.
+func (gui *editor) select_all() {
+	if field := gui.typing_field; field != nil {
+		// On a Mac, the menu takes this shortcut before the text field can.
+		field.SetCaret(field.Len(), 0)
+		return
+	}
+	gui.view.cancel()
+	chosen := make(map[int64]bool)
+	find := func(layer *track_layer, is_erased bool) {
+		for index := range layer.tracks {
+			source := &layer.tracks[index].source
+			if gui.is_locked(source.device_id) {
+				continue
+			}
+			for position := range source.points {
+				chosen[source.points[position].id] = is_erased
+			}
+		}
+	}
+	find(gui.view.tracks, false)
+	if gui.view.shows_erased() {
+		find(gui.erased_tracks, true)
+	}
+	gui.select_points(chosen, false)
+}
+
 // deselect unselects everything, including a homepoint.
 func (gui *editor) deselect() {
 	gui.select_points(nil, false)

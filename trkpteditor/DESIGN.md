@@ -200,7 +200,8 @@ Back doesn't affect edits, which have Undo. Changing what's shown never discards
 
 - Changing tools keeps the selection, including for the eraser and restore brush.
 - Points leave the selection when they are hidden, deleted or restored.
-- Shift-click adds or removes a point. Clicking an empty part of the map unselects everything.
+- Shift-click adds or removes a point. Clicking an empty part of the map unselects everything, and so does Ctrl+D (Cmd+D on a Mac).
+- Ctrl+A selects every point that matches what was chosen to view, even outside the part of the map in view, except on locked devices and in unticked tracks. Deleted points are included with the tools that show them. While typing, it selects the text instead.
 - Right-clicking a selected point keeps the selection.
 
 **Brush.** It's a circle sized in screen pixels, with its size also shown in meters. Points are tested against the whole path between mouse positions, so fast strokes don't skip any. Affected points turn hollow during the stroke, and each stroke is one undo step. Escape cancels a stroke. `[` and `]` change the size of the brush, and `S`, `M`, `L`, `R` and `E` choose Select, the rectangle, the lasso, the restore brush and the eraser.

@@ -196,7 +196,7 @@ func (view *map_view) layout(gtx layout.Context) layout.Dimensions {
 	view.layout_area(gtx)
 	// This is the same order as trkpt.
 	view.tracks.layout_lines(gtx, &view.camera)
-	if view.tool == tool_restore || view.tool.chooses_points() {
+	if view.shows_erased() {
 		view.erased.layout(gtx, &view.camera)
 	}
 	view.layout_homepoints(gtx)
@@ -214,6 +214,11 @@ func (view *map_view) layout(gtx layout.Context) layout.Dimensions {
 	view.layout_problem(gtx)
 	view.layout_controls(gtx)
 	return layout.Dimensions{Size: size}
+}
+
+// shows_erased is whether erased points can be seen. Only some tools are for them.
+func (view *map_view) shows_erased() bool {
+	return view.tool == tool_restore || view.tool.chooses_points()
 }
 
 func (view *map_view) handle_buttons(gtx layout.Context) {

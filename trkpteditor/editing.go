@@ -341,18 +341,23 @@ func (gui *editor) request_quit() {
 	})
 }
 
-// is_typing is whether letters should go to a text field instead of choosing
-// tools.
-func (gui *editor) is_typing(gtx layout.Context) bool {
+// find_typing_field returns the text field that is being typed in, or nil.
+func (gui *editor) find_typing_field(gtx layout.Context) *widget.Editor {
 	for _, field := range []*widget.Editor{
 		&gui.zones.filter, &gui.home_form.name, &gui.home_form.radius,
 		&gui.timeline.start_field.editor, &gui.timeline.end_field.editor,
 	} {
 		if gtx.Focused(field) {
-			return true
+			return field
 		}
 	}
-	return false
+	return nil
+}
+
+// is_typing is whether letters should go to a text field instead of choosing
+// tools.
+func (gui *editor) is_typing(gtx layout.Context) bool {
+	return gui.find_typing_field(gtx) != nil
 }
 
 func (gui *editor) handle_tool_keys(gtx layout.Context) {

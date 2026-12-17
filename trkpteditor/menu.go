@@ -50,6 +50,8 @@ const (
 	menu_restore_points
 	menu_back
 	menu_open_recent
+	menu_select_all
+	menu_deselect
 	// There is one of these for each recent file, so nothing can come after it.
 	menu_recent_first
 )
@@ -121,6 +123,8 @@ func application_menus(include_quit bool) []menu {
 		{action: menu_restore, label: "Restore &brush (R)"},
 		{action: menu_eraser, label: "&Eraser (E)"},
 		menu_separator,
+		{action: menu_select_all, label: "Select &all", shortcut: "A"},
+		{action: menu_deselect, label: "Desele&ct", shortcut: "D"},
 		{action: menu_delete, label: "&Delete (Del)"},
 	}}
 	view := menu{title: "&View", items: []menu_item{
@@ -144,7 +148,7 @@ func application_menus(include_quit bool) []menu {
 		{action: menu_hide_panels, label: "&Hide panels", shortcut: "\\"},
 		{action: menu_reset_panels, label: "&Reset panels"},
 		menu_separator,
-		{action: menu_dark_mode, label: "Dar&k mode", shortcut: "D"},
+		{action: menu_dark_mode, label: "Dar&k mode"},
 	}}
 	return []menu{file, edit, view}
 }

@@ -99,6 +99,8 @@ type editor struct {
 	context_lat float64
 	context_lon float64
 	controls    editing_controls
+	// The text field that was being typed in during the last frame, or nil.
+	typing_field *widget.Editor
 	// What the file was like when it was last read or saved.
 	fingerprint file_fingerprint
 	is_saving   bool
@@ -615,6 +617,7 @@ func (gui *editor) settings_changed() {
 }
 
 func (gui *editor) layout(gtx layout.Context) layout.Dimensions {
+	gui.typing_field = gui.find_typing_field(gtx)
 	gui.handle_loading()
 	gui.handle_keys(gtx)
 	gui.handle_editing(gtx)
@@ -659,6 +662,9 @@ func (gui *editor) update_menu() {
 	gui.set_unsaved(gui.has_unsaved() || gui.is_saving)
 	gui.set_menu_enabled(menu_undo, len(gui.edits.undo_steps) > 0)
 	gui.set_menu_enabled(menu_redo, len(gui.edits.redo_steps) > 0)
+	gui.set_menu_enabled(menu_select_all, len(gui.shown) > 0 || gui.typing_field != nil)
+	_, has_home := gui.selected_homepoint()
+	gui.set_menu_enabled(menu_deselect, has_home || len(gui.selection.points) > 0)
 	gui.set_menu_enabled(menu_delete, gui.has_deletable())
 	gui.set_menu_checked(menu_lasso, gui.view.tool == tool_lasso)
 	gui.set_menu_checked(menu_rectangle, gui.view.tool == tool_rectangle)
@@ -711,6 +717,11 @@ func (gui *editor) handle_menu(action menu_action) {
 		gui.set_tool(tool_lasso)
 	case menu_rectangle:
 		gui.set_tool(tool_rectangle)
+	case menu_select_all:
+		gui.select_all()
+	case menu_deselect:
+		gui.view.cancel()
+		gui.deselect()
 	case menu_delete:
 		gui.delete_selected()
 	case menu_add_homepoint:

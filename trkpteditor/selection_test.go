@@ -403,3 +403,86 @@ func TestErasedPointsInTheSelection(t *testing.T) {
 		t.Error("the points are still selected after restoring them")
 	}
 }
+
+func TestSelectingEverything(t *testing.T) {
+	tester := here_tester(t)
+	gui := tester.gui
+	gui.handle_shortcuts = true
+	tester.frame()
+	press := func(name key.Name) {
+		tester.router.Queue(key.Event{Name: name, Modifiers: key.ModShortcut, State: key.Press})
+		tester.frame()
+		tester.frame()
+	}
+	expect := func(name string, remaining int, erased int) {
+		t.Helper()
+		if gui.selection.count(false) != remaining || gui.selection.count(true) != erased {
+			t.Errorf("%s: %d points and %d erased are selected, want %d and %d",
+				name, gui.selection.count(false), gui.selection.count(true), remaining, erased)
+		}
+	}
+	// Nothing has to be in view.
+	gui.view.camera.center = world_from_lat_lon(-30, 100)
+	press("A")
+	expect("everything", 5, 0)
+	if theme.is_dark || !tester.enabled[menu_deselect] {
+		t.Error("the menu is wrong")
+	}
+	press("D")
+	expect("after unselecting", 0, 0)
+	if theme.is_dark || tester.enabled[menu_deselect] {
+		t.Error("Ctrl+D did something else")
+	}
+
+	gui.devices[1].is_locked = true
+	press("A")
+	expect("with the tablet locked", 3, 0)
+	gui.found.tracks[1].is_hidden = true
+	gui.refresh_shown()
+	press("A")
+	expect("with a track unticked", 2, 0)
+
+	// Deleted points are only included while they can be seen.
+	tester.select_times(t, "phone", december(1, 9, 0))
+	gui.change_selected(true)
+	press("A")
+	expect("after deleting one", 1, 0)
+	for _, tool := range []map_tool{tool_rectangle, tool_lasso, tool_restore} {
+		gui.deselect()
+		gui.set_tool(tool)
+		press("A")
+		expect("with a tool that shows it", 1, 1)
+	}
+	gui.set_tool(tool_select)
+
+	home := gui.view.homepoints[0]
+	gui.select_homepoint(home)
+	press("D")
+	if _, ok := gui.selected_homepoint(); ok {
+		t.Error("the homepoint is still selected")
+	}
+}
+
+func TestSelectingAllOfATextField(t *testing.T) {
+	tester := here_tester(t)
+	gui := tester.gui
+	gui.handle_shortcuts = true
+	left, _, y := tester.time_boxes()
+	field := &gui.timeline.start_field.editor
+	for name, choose := range map[string]func(){
+		"the field's own shortcut": func() {
+			tester.router.Queue(key.Event{Name: "A", Modifiers: key.ModShortcut, State: key.Press})
+		},
+		"the menu": func() { gui.handle_menu(menu_select_all) },
+	} {
+		tester.click(left+50, y)
+		field.SetCaret(3, 3)
+		tester.frame()
+		choose()
+		tester.frame()
+		tester.frame()
+		if start, end := field.Selection(); max(start, end)-min(start, end) != field.Len() || len(gui.selection.points) != 0 {
+			t.Errorf("%s: %d to %d is selected, and %d points", name, start, end, len(gui.selection.points))
+		}
+	}
+}
