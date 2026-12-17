@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"path/filepath"
@@ -198,14 +199,19 @@ func (gui *editor) save(skip_conflicts bool, afterwards func()) {
 	changes := gui.edits.unsaved()
 	gui.run_in_background(func() func() {
 		result := save_changes(path, changes, skip_conflicts)
-		return func() { gui.finish_save(result, changes.count(), afterwards) }
+		return func() { gui.finish_save(result, changes.count(), skip_conflicts, afterwards) }
 	})
 }
 
-func (gui *editor) finish_save(result save_result, total int, afterwards func()) {
+func (gui *editor) finish_save(result save_result, total int, skip_conflicts bool, afterwards func()) {
 	gui.is_saving = false
 	waiting := gui.after_save
 	gui.after_save = nil
+	var unfinished *unfinished_save
+	if errors.As(result.err, &unfinished) {
+		gui.offer_repair(unfinished, func() { gui.save(skip_conflicts, afterwards) })
+		return
+	}
 	if result.err != nil {
 		gui.problem = result.err.Error()
 		return

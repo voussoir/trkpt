@@ -338,7 +338,7 @@ The file's size, modified time and SQLite's internal change counter are used to 
 **Other safeguards:**
 
 - The file is opened only while loading or saving, so other programs can use it in between.
-- Saving is refused if there is a `-journal` file, which suggests that another program is writing.
+- If there is a `-journal` file, saving waits for the database to be repaired, as described below.
 - Closing the window, quitting, or opening another database with unsaved edits asks first. Quitting a Mac program doesn't close its windows first, so `menu_darwin.m` handles that separately.
 - Undo still works after saving. Undoing a saved edit counts as a new unsaved edit.
 
@@ -347,7 +347,9 @@ The file's size, modified time and SQLite's internal change counter are used to 
 - The original positions of points that were moved or straightened.
 - Homepoints that were changed or deleted.
 
-A crash loses unsaved edits. A crash during a save doesn't leave it half done, because SQLite rolls back the unfinished transaction the next time the file is opened for writing.
+A crash loses unsaved edits.
+
+**Unfinished saves.** If the computer stops during a save, the database can be half written, but SQLite's `-journal` file next to it has what is needed to undo that. The journal must never be deleted by hand. SQLite only uses it when the file is opened for writing, and the editor opens files for reading, so `repair.go` offers to do that. It asks first, because SQLite can't notice a program on another computer that has the same file, such as in a synced folder. On the same computer, SQLite's locks show whether another program is still writing, and then nothing is repaired.
 
 ## Technical approach
 

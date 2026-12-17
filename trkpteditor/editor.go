@@ -388,6 +388,16 @@ func (gui *editor) handle_result(result *load_result) {
 			}
 			gui.refresh_shown()
 		}
+		var unfinished *unfinished_save
+		if errors.As(result.err, &unfinished) {
+			gui.offer_repair(unfinished, func() {
+				if is_opening {
+					gui.open(unfinished.path)
+				} else {
+					gui.reload()
+				}
+			})
+		}
 		return
 	}
 

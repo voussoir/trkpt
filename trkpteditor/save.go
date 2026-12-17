@@ -68,11 +68,9 @@ func save_changes(path string, changes change_set, skip_conflicts bool) save_res
 }
 
 func try_save_changes(path string, changes change_set, skip_conflicts bool) (save_result, error) {
-	journal := path + "-journal"
-	if _, err := os.Stat(journal); err == nil {
-		return save_result{}, fmt.Errorf(
-			"%s exists, so another program may be writing to the database", filepath.Base(journal),
-		)
+	if has_journal(path) {
+		// Another program might be writing, or stopped in the middle of it.
+		return save_result{}, &unfinished_save{path: path}
 	}
 
 	database, err := open_database(path, "rw")

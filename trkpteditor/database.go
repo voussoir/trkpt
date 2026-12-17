@@ -133,6 +133,9 @@ func open_database(path string, mode string) (*sql.DB, error) {
 	err = connection.QueryRow("PRAGMA user_version").Scan(&version)
 	if err != nil {
 		connection.Close()
+		if has_sqlite_code(err, sqlite_readonly_rollback) {
+			return nil, &unfinished_save{path: path}
+		}
 		return nil, fmt.Errorf("could not open %s: %w", path, err)
 	}
 
