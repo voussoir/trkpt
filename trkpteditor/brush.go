@@ -3,13 +3,13 @@ package main
 import (
 	"image"
 	"image/color"
+	"maps"
 	"math"
 	"slices"
 
 	"gioui.org/f32"
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
-	"gioui.org/op"
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
 )
@@ -23,9 +23,6 @@ const (
 
 	dot_radius_dp = 4
 	dot_ring_dp   = 1.5
-
-	// The corners of a circle that is large enough for an octagon to look wrong.
-	large_circle_corners = 16
 )
 
 type map_tool int
@@ -126,78 +123,71 @@ type dot struct {
 type dot_layer struct {
 	dots        []dot
 	is_selected bool
-
-	operations      op.Ops
-	prepared        op.CallOp
-	is_prepared     bool
-	prepared_center world_point
-	prepared_bounds world_bounds
-	prepared_scale  float64
+	tiles       shape_tiles
 }
 
 func (layer *dot_layer) set(dots []dot) {
 	layer.dots = dots
-	layer.is_prepared = false
+	layer.tiles.clear()
 }
 
 // redraw is for when the colors have changed.
 func (layer *dot_layer) redraw() {
-	layer.is_prepared = false
+	layer.tiles.clear()
 }
 
 func (layer *dot_layer) add(added dot) {
 	layer.dots = append(layer.dots, added)
-	layer.is_prepared = false
+	layer.tiles.clear()
 }
 
 func (layer *dot_layer) layout(gtx layout.Context, camera *map_camera) {
 	if len(layer.dots) == 0 {
 		return
 	}
-	screen := camera.visible_bounds()
-	if !layer.is_prepared || layer.prepared_scale != camera.world_size() ||
-		layer.prepared_bounds.min.x > screen.min.x || layer.prepared_bounds.max.x < screen.max.x ||
-		layer.prepared_bounds.min.y > screen.min.y || layer.prepared_bounds.max.y < screen.max.y {
-		layer.prepare(camera)
-	}
-	x, y := camera.screen_from_world(layer.prepared_center)
-	defer op.Offset(image.Pt(int(math.Round(x)), int(math.Round(y)))).Push(gtx.Ops).Pop()
-	layer.prepared.Add(gtx.Ops)
-}
-
-func (layer *dot_layer) prepare(camera *map_camera) {
-	screen := camera.visible_bounds()
-	margin_x := (screen.max.x - screen.min.x) / 2
-	margin_y := (screen.max.y - screen.min.y) / 2
-	layer.prepared_bounds = world_bounds{
-		min: world_point{x: screen.min.x - margin_x, y: screen.min.y - margin_y},
-		max: world_point{x: screen.max.x + margin_x, y: screen.max.y + margin_y},
-	}
-	layer.prepared_center = camera.center
-	layer.prepared_scale = camera.world_size()
-	layer.is_prepared = true
-
-	places := layer.find_places(camera)
-	layer.operations.Reset()
-	recorder := op.Record(&layer.operations)
-	if layer.is_selected {
-		layer.draw_selected(places, camera.density)
-	} else {
-		radius := dot_radius_dp * camera.density
-		outline := octagon(radius)
-		inside := octagon(radius - dot_ring_dp*camera.density)
-		for device_index, centers := range places {
-			for batch := range slices.Chunk(centers, points_per_path) {
-				draw_polygons(&layer.operations, batch, outline, device_color(device_index))
-				draw_polygons(&layer.operations, batch, inside, theme.background)
+	looks, looks_of := layer.looks(camera.density)
+	layer.tiles.layout(gtx, camera, 0, 0, looks, func(bounds image.Rectangle, add func(int, line_shape)) {
+		for device_index, centers := range layer.find_places(camera, bounds) {
+			for _, center := range centers {
+				for _, look := range looks_of[device_index] {
+					add(look, line_shape{from: center, to: center})
+				}
 			}
 		}
-	}
-	layer.prepared = recorder.Stop()
+	})
 }
 
-// find_places returns where to draw circles for each device, from prepared_center.
-func (layer *dot_layer) find_places(camera *map_camera) map[int][]f32.Point {
+// looks returns how to draw the circles, and which of those each device uses. A circle
+// that is larger comes first, so that points close together share one outline instead
+// of covering each other.
+func (layer *dot_layer) looks(density float64) (looks []shape_look, looks_of map[int][]int) {
+	looks_of = make(map[int][]int)
+	for _, current := range layer.dots {
+		looks_of[current.device_index] = nil
+	}
+	if layer.is_selected {
+		radius := math.Round(selected_point_dp * density)
+		ring := math.Round(selected_outline_dp * density)
+		looks = []shape_look{{theme.text, radius + 2*ring}, {theme.background, radius + ring}}
+		for _, device_index := range slices.Sorted(maps.Keys(looks_of)) {
+			looks_of[device_index] = []int{0, 1, len(looks)}
+			looks = append(looks, shape_look{device_color(device_index), radius})
+		}
+		return looks, looks_of
+	}
+	for _, device_index := range slices.Sorted(maps.Keys(looks_of)) {
+		looks_of[device_index] = []int{len(looks), len(looks) + 1}
+		looks = append(
+			looks,
+			shape_look{device_color(device_index), dot_radius_dp * density},
+			shape_look{theme.background, (dot_radius_dp - dot_ring_dp) * density},
+		)
+	}
+	return looks, looks_of
+}
+
+// find_places returns where to draw circles for each device.
+func (layer *dot_layer) find_places(camera *map_camera, bounds image.Rectangle) map[int][]pixel_point {
 	radius := dot_radius_dp * camera.density
 	if layer.is_selected {
 		radius = selected_point_dp * camera.density
@@ -205,68 +195,21 @@ func (layer *dot_layer) find_places(camera *map_camera) map[int][]f32.Point {
 	// Circles that are almost on top of each other look the same as one.
 	type cell struct{ x, y, device int }
 	drawn := make(map[cell]bool)
-	places := make(map[int][]f32.Point)
+	places := make(map[int][]pixel_point)
 	for _, current := range layer.dots {
 		point := current.position
-		point.x += math.Round(camera.center.x - point.x)
-		if point.x < layer.prepared_bounds.min.x || point.x > layer.prepared_bounds.max.x ||
-			point.y < layer.prepared_bounds.min.y || point.y > layer.prepared_bounds.max.y {
+		point.x += math.Round(layer.tiles.center.x - point.x)
+		center := layer.tiles.relative(point)
+		if center.x < float64(bounds.Min.X) || center.x >= float64(bounds.Max.X) ||
+			center.y < float64(bounds.Min.Y) || center.y >= float64(bounds.Max.Y) {
 			continue
 		}
-		x := (point.x - layer.prepared_center.x) * layer.prepared_scale
-		y := (point.y - layer.prepared_center.y) * layer.prepared_scale
-		place := cell{int(math.Round(x / radius * 2)), int(math.Round(y / radius * 2)), current.device_index}
+		place := cell{int(math.Round(center.x / radius * 2)), int(math.Round(center.y / radius * 2)), current.device_index}
 		if drawn[place] {
 			continue
 		}
 		drawn[place] = true
-		places[current.device_index] = append(places[current.device_index], f32.Pt(float32(x), float32(y)))
+		places[current.device_index] = append(places[current.device_index], center)
 	}
 	return places
-}
-
-// draw_selected draws each ring for every point before the next ring, so that points
-// close together share one outline instead of covering each other.
-func (layer *dot_layer) draw_selected(places map[int][]f32.Point, density float64) {
-	radius := math.Round(selected_point_dp * density)
-	ring := math.Round(selected_outline_dp * density)
-	draw := func(radius float64, color_of func(device_index int) color.NRGBA) {
-		corners := polygon(radius, large_circle_corners)
-		for device_index, centers := range places {
-			for batch := range slices.Chunk(centers, points_per_path) {
-				draw_polygons(&layer.operations, batch, corners, color_of(device_index))
-			}
-		}
-	}
-	draw(radius+2*ring, func(int) color.NRGBA { return theme.text })
-	draw(radius+ring, func(int) color.NRGBA { return theme.background })
-	draw(radius, device_color)
-}
-
-// octagon looks round when it's small, and needs far fewer calculations than a
-// circle.
-func octagon(radius float64) []f32.Point {
-	return polygon(radius, 8)
-}
-
-func polygon(radius float64, count int) []f32.Point {
-	corners := make([]f32.Point, count)
-	for index := range corners {
-		angle := (float64(index) + 0.5) * 2 * math.Pi / float64(count)
-		corners[index] = f32.Pt(float32(radius*math.Cos(angle)), float32(radius*math.Sin(angle)))
-	}
-	return corners
-}
-
-func draw_polygons(operations *op.Ops, centers []f32.Point, corners []f32.Point, value color.NRGBA) {
-	var path clip.Path
-	path.Begin(operations)
-	for _, center := range centers {
-		path.MoveTo(center.Add(corners[0]))
-		for _, corner := range corners[1:] {
-			path.LineTo(center.Add(corner))
-		}
-		path.Close()
-	}
-	paint.FillShape(operations, value, clip.Outline{Path: path.End()}.Op())
 }

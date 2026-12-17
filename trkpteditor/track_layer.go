@@ -5,11 +5,8 @@ import (
 	"image/color"
 	"math"
 
-	"gioui.org/f32"
 	"gioui.org/layout"
 	"gioui.org/op"
-	"gioui.org/op/clip"
-	"gioui.org/op/paint"
 	"gioui.org/widget"
 )
 
@@ -25,22 +22,9 @@ const (
 	track_point_dp  = 3.5
 	track_marker_dp = 48
 
-	// Gio redraws many short paths much faster than one long one.
-	points_per_path = 50
-
 	// Points closer together than this many pixels look the same when joined by
 	// a line, so only the first is drawn.
 	line_detail = 0.75
-
-	// Gio crashes if it is given too many new shapes at once, so large drawings
-	// are spread over several frames. This is the number of corners in each
-	// batch, and how many new batches to add per frame.
-	corners_per_batch = 50000
-	batches_per_frame = 4
-
-	// Tracks are prepared for an area this many times larger than the map, so
-	// that panning doesn't need them to be prepared again right away.
-	prepared_margin = 1.0
 )
 
 type world_bounds struct {
@@ -83,21 +67,7 @@ type track_layer struct {
 	start_icon *widget.Icon
 	end_icon   *widget.Icon
 
-	// The drawing operations are kept between frames, and only moved when the
-	// map is panned. They are relative to prepared_center, which also keeps the
-	// 32-bit coordinates that Gio uses small enough to be exact.
-	operations op.Ops
-	batches    []op.CallOp
-	// How many of the batches have been given to Gio so far.
-	revealed          int
-	recorder          op.MacroOp
-	corners           int
-	is_prepared       bool
-	prepared_center   world_point
-	prepared_bounds   world_bounds
-	prepared_scale    float64
-	prepared_density  float64
-	preparation_count int
+	tiles shape_tiles
 }
 
 func new_track_layer() *track_layer {
@@ -111,7 +81,7 @@ func new_track_layer() *track_layer {
 func (layer *track_layer) set_tracks(tracks []device_track) {
 	layer.tracks = nil
 	layer.bounds = empty_world_bounds()
-	layer.is_prepared = false
+	layer.tiles.clear()
 
 	var previous world_point
 	started := false
@@ -141,7 +111,7 @@ func (layer *track_layer) set_tracks(tracks []device_track) {
 
 // redraw is needed when only the colors have changed.
 func (layer *track_layer) redraw() {
-	layer.is_prepared = false
+	layer.tiles.clear()
 }
 
 // find_point returns the nearest point within a distance in pixels.
@@ -263,27 +233,23 @@ func (layer *track_layer) layout_lines(gtx layout.Context, camera *map_camera) {
 		return
 	}
 	first, last := layer.visible_copies(camera)
-
-	// Only one copy can be prepared at a time, but when there are several, the
-	// zoom is so low that a single preparation covers all of them.
-	primary := (first + last) / 2
-	layer.prepare(gtx, camera, primary)
-	if layer.revealed < len(layer.batches) {
-		layer.revealed = min(len(layer.batches), layer.revealed+batches_per_frame)
-		gtx.Execute(op.InvalidateCmd{})
+	// Every line is below every point.
+	count := len(layer.tracks)
+	looks := make([]shape_look, 2*count)
+	for index := range layer.tracks {
+		value := device_color(layer.tracks[index].source.device_index)
+		looks[index] = shape_look{color: value, radius: track_line_dp * camera.density / 2}
+		looks[count+index] = shape_look{color: value, radius: track_point_dp * camera.density}
 	}
-	for copy := first; copy <= last; copy++ {
-		x, y := camera.screen_from_world(world_point{
-			x: layer.prepared_center.x + float64(copy),
-			y: layer.prepared_center.y,
-		})
-		// Whole pixels let Gio reuse the shapes it has already drawn.
-		offset := op.Offset(image.Pt(int(math.Round(x)), int(math.Round(y)))).Push(gtx.Ops)
-		for _, batch := range layer.batches[:layer.revealed] {
-			batch.Add(gtx.Ops)
+	layer.tiles.layout(gtx, camera, first, last, looks, func(bounds image.Rectangle, add func(int, line_shape)) {
+		for index := range layer.tracks {
+			track := &layer.tracks[index]
+			layer.add_lines(track, bounds, func(shape line_shape) { add(index, shape) })
+			if camera.zoom >= point_zoom {
+				layer.add_points(track, bounds, func(shape line_shape) { add(count+index, shape) })
+			}
 		}
-		offset.Pop()
-	}
+	})
 }
 
 func (layer *track_layer) layout_markers(gtx layout.Context, camera *map_camera) {
@@ -296,152 +262,41 @@ func (layer *track_layer) layout_markers(gtx layout.Context, camera *map_camera)
 	}
 }
 
-// prepare records the drawing operations, unless the existing ones will do.
-func (layer *track_layer) prepare(gtx layout.Context, camera *map_camera, copy int) {
-	screen := camera.visible_bounds()
-	screen.min.x -= float64(copy)
-	screen.max.x -= float64(copy)
-
-	scale := camera.world_size()
-	if layer.is_prepared &&
-		layer.prepared_scale == scale &&
-		layer.prepared_density == camera.density &&
-		layer.prepared_bounds.min.x <= screen.min.x && layer.prepared_bounds.max.x >= screen.max.x &&
-		layer.prepared_bounds.min.y <= screen.min.y && layer.prepared_bounds.max.y >= screen.max.y {
-		return
-	}
-
-	margin_x := (screen.max.x - screen.min.x) * prepared_margin
-	margin_y := (screen.max.y - screen.min.y) * prepared_margin
-	layer.prepared_bounds = world_bounds{
-		min: world_point{x: screen.min.x - margin_x, y: screen.min.y - margin_y},
-		max: world_point{x: screen.max.x + margin_x, y: screen.max.y + margin_y},
-	}
-	layer.prepared_center = world_point{x: camera.center.x - float64(copy), y: camera.center.y}
-	layer.prepared_scale = scale
-	layer.prepared_density = camera.density
-	layer.is_prepared = true
-	layer.preparation_count++
-
-	layer.operations.Reset()
-	layer.batches = nil
-	layer.revealed = 0
-	layer.corners = 0
-	layer.recorder = op.Record(&layer.operations)
-	for index := range layer.tracks {
-		layer.draw_lines(&layer.tracks[index], float32(track_line_dp*camera.density))
-	}
-	if camera.zoom >= point_zoom {
-		for index := range layer.tracks {
-			layer.draw_points(&layer.tracks[index], float32(track_point_dp*camera.density))
-		}
-	}
-	layer.batches = append(layer.batches, layer.recorder.Stop())
-}
-
-// count_corners begins a new batch once the current one is large enough.
-func (layer *track_layer) count_corners(count int) {
-	layer.corners += count
-	if layer.corners >= corners_per_batch {
-		layer.batches = append(layer.batches, layer.recorder.Stop())
-		layer.recorder = op.Record(&layer.operations)
-		layer.corners = 0
-	}
-}
-
-// relative converts a position into pixels from prepared_center.
-func (layer *track_layer) relative(point world_point) f32.Point {
-	return f32.Point{
-		X: float32((point.x - layer.prepared_center.x) * layer.prepared_scale),
-		Y: float32((point.y - layer.prepared_center.y) * layer.prepared_scale),
-	}
-}
-
-func (layer *track_layer) draw_lines(track *drawn_track, width float32) {
-	var piece []f32.Point
-	bounds := empty_world_bounds()
-	finish := func() {
-		if len(piece) > 1 && bounds.overlaps(layer.prepared_bounds) {
-			var path clip.Path
-			path.Begin(&layer.operations)
-			path.MoveTo(piece[0])
-			for _, corner := range piece[1:] {
-				path.LineTo(corner)
-			}
-			shape := clip.Stroke{Path: path.End(), Width: width}.Op()
-			paint.FillShape(&layer.operations, device_color(track.source.device_index), shape)
-			layer.count_corners(len(piece))
-		}
-	}
-
+func (layer *track_layer) add_lines(track *drawn_track, bounds image.Rectangle, add func(line_shape)) {
 	for segment, first := range track.segments {
 		last := track.segment_end(segment) - 1
-		piece = append(piece[:0], layer.relative(track.points[first]))
-		bounds = empty_world_bounds()
-		bounds.include(track.points[first])
+		previous := layer.tiles.relative(track.points[first])
 		for index := first + 1; index <= last; index++ {
-			point := track.points[index]
-			corner := layer.relative(point)
-			previous := piece[len(piece)-1]
-			is_close := math.Abs(float64(corner.X-previous.X)) < line_detail &&
-				math.Abs(float64(corner.Y-previous.Y)) < line_detail
+			corner := layer.tiles.relative(track.points[index])
+			is_close := math.Abs(corner.x-previous.x) < line_detail && math.Abs(corner.y-previous.y) < line_detail
 			if is_close && index < last {
 				continue
 			}
-			piece = append(piece, corner)
-			bounds.include(point)
-			if len(piece) > points_per_path {
-				finish()
-				// Each piece begins where the one before it ended.
-				piece = append(piece[:0], corner)
-				bounds = empty_world_bounds()
-				bounds.include(point)
+			if max(corner.x, previous.x) >= float64(bounds.Min.X) && min(corner.x, previous.x) <= float64(bounds.Max.X) &&
+				max(corner.y, previous.y) >= float64(bounds.Min.Y) && min(corner.y, previous.y) <= float64(bounds.Max.Y) {
+				add(line_shape{from: previous, to: corner})
 			}
+			previous = corner
 		}
-		finish()
 	}
 }
 
-func (layer *track_layer) draw_points(track *drawn_track, radius float32) {
-	corners := octagon(float64(radius))
-
-	drawn := make(map[image.Point]bool)
-	var path clip.Path
-	count := 0
-	finish := func() {
-		if count > 0 {
-			paint.FillShape(&layer.operations, device_color(track.source.device_index), clip.Outline{Path: path.End()}.Op())
-			layer.count_corners(count * len(corners))
-			count = 0
-		}
-	}
+func (layer *track_layer) add_points(track *drawn_track, bounds image.Rectangle, add func(line_shape)) {
+	// A cloud can have many points on the same pixel.
+	width := bounds.Dx()
+	drawn := make([]bool, width*bounds.Dy())
 	for _, point := range track.points {
-		if point.x < layer.prepared_bounds.min.x || point.x > layer.prepared_bounds.max.x ||
-			point.y < layer.prepared_bounds.min.y || point.y > layer.prepared_bounds.max.y {
+		center := layer.tiles.relative(point)
+		if center.x < float64(bounds.Min.X) || center.x >= float64(bounds.Max.X) ||
+			center.y < float64(bounds.Min.Y) || center.y >= float64(bounds.Max.Y) {
 			continue
 		}
-		center := layer.relative(point)
-		// A cloud can have many points on the same pixel.
-		pixel := image.Pt(int(math.Round(float64(center.X))), int(math.Round(float64(center.Y))))
-		if drawn[pixel] {
-			continue
-		}
-		drawn[pixel] = true
-		if count == 0 {
-			path = clip.Path{}
-			path.Begin(&layer.operations)
-		}
-		path.MoveTo(center.Add(corners[0]))
-		for _, corner := range corners[1:] {
-			path.LineTo(center.Add(corner))
-		}
-		path.Close()
-		count++
-		if count == points_per_path {
-			finish()
+		pixel := int(center.y-float64(bounds.Min.Y))*width + int(center.x-float64(bounds.Min.X))
+		if !drawn[pixel] {
+			drawn[pixel] = true
+			add(line_shape{from: center, to: center})
 		}
 	}
-	finish()
 }
 
 func (layer *track_layer) layout_copy_markers(gtx layout.Context, camera *map_camera, copy float64) {

@@ -72,8 +72,8 @@ func TestPanningReusesTheDrawing(t *testing.T) {
 	expect := func(count int, after string) {
 		t.Helper()
 		layout_tracks(layer, &camera)
-		if layer.preparation_count != count {
-			t.Errorf("%s: prepared %d times, want %d", after, layer.preparation_count, count)
+		if layer.tiles.reset_count != count {
+			t.Errorf("%s: prepared %d times, want %d", after, layer.tiles.reset_count, count)
 		}
 	}
 	expect(1, "first frame")
@@ -82,11 +82,11 @@ func TestPanningReusesTheDrawing(t *testing.T) {
 	expect(1, "short pan")
 	camera.pan(f32.Pt(400, 300))
 	camera.pan(f32.Pt(400, 300))
-	expect(2, "long pan")
+	expect(1, "long pan")
 	camera.zoom_at(camera.zoom+0.5, 500, 300)
-	expect(3, "zoom")
+	expect(2, "zoom")
 	layer.set_tracks([]device_track{test_track(0, [3]float64{0, 34.1, -117.7})})
-	expect(4, "new tracks")
+	expect(3, "new tracks")
 }
 
 func TestFitShowsTheWholeTrack(t *testing.T) {
@@ -115,47 +115,19 @@ func TestFitShowsTheWholeTrack(t *testing.T) {
 	}
 }
 
-func TestLargeTracksAreDrawnOverSeveralFrames(t *testing.T) {
-	// A zigzag, where every point can be seen.
-	track := device_track{device_id: "phone"}
-	for index := range 12 * corners_per_batch {
-		track.points = append(track.points, trkpt{
-			time: int64(index * 1000), lat: 34.1 + 0.001*float64(index%2), lon: -117.7 + 0.0001*float64(index%400),
-		})
-	}
-	layer := new_track_layer()
-	layer.set_tracks([]device_track{track})
-	camera := test_camera()
-	camera.zoom = 15
-
-	layout_tracks(layer, &camera)
-	total := len(layer.batches)
-	if total < 12 {
-		t.Fatalf("there are %d batches, want at least 12", total)
-	}
-	if layer.revealed != batches_per_frame {
-		t.Errorf("the first frame has %d batches, want %d", layer.revealed, batches_per_frame)
-	}
-	for range total {
-		layout_tracks(layer, &camera)
-	}
-	if layer.revealed != total || layer.preparation_count != 1 {
-		t.Errorf("%d of %d batches are drawn, after preparing %d times", layer.revealed, total, layer.preparation_count)
-	}
-}
-
 func TestPointsOnTheSamePixelAreSkipped(t *testing.T) {
 	track := device_track{device_id: "phone"}
-	for index := range 10 * corners_per_batch {
+	for index := range 1000 {
 		track.points = append(track.points, trkpt{time: int64(index * 1000), lat: 34.1, lon: -117.7})
 	}
 	layer := new_track_layer()
 	layer.set_tracks([]device_track{track})
-	camera := test_camera()
-	camera.zoom = 18
-	layout_tracks(layer, &camera)
-	if len(layer.batches) != 1 {
-		t.Errorf("one visible point needs %d batches, want 1", len(layer.batches))
+	layer.tiles.center = layer.tracks[0].points[0]
+	layer.tiles.scale = 1 << 26
+	count := 0
+	layer.add_points(&layer.tracks[0], image.Rect(-100, -100, 100, 100), func(line_shape) { count++ })
+	if count != 1 {
+		t.Errorf("one visible point is drawn %d times", count)
 	}
 }
 

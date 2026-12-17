@@ -54,7 +54,7 @@ func TestLoadingDoesNotWaitForTheMouse(t *testing.T) {
 		wait_until(t, "the day", func() bool { return !gui.source.is_loading() })
 		// The loader asks for this one.
 		tester.draw_as_gio(t)
-		if gui.current.times != want.times(time.UTC) || !gui.view.tracks.is_prepared {
+		if gui.current.times != want.times(time.UTC) || !gui.view.tracks.tiles.is_drawn() {
 			t.Errorf("loaded %s", describe_times(gui.current.times, time.UTC))
 		}
 	}
@@ -94,7 +94,7 @@ func TestTheMapDoesNotWaitForTheMouse(t *testing.T) {
 	if gui.devices[0].is_visible || len(gui.shown) != 1 {
 		t.Fatalf("the device wasn't hidden")
 	}
-	if !gui.view.tracks.is_prepared {
+	if !gui.view.tracks.tiles.is_drawn() {
 		t.Error("the map still shows the hidden device")
 	}
 }

@@ -1,9 +1,8 @@
 package main
 
 import (
+	"image"
 	"testing"
-
-	"gioui.org/f32"
 )
 
 func TestSelectedDotsNearEachOtherAreDrawnOnce(t *testing.T) {
@@ -14,13 +13,14 @@ func TestSelectedDotsNearEachOtherAreDrawnOnce(t *testing.T) {
 		dots = append(dots, dot{position: camera.world_from_screen(400+x, 300)})
 	}
 	layer.set(dots)
-	layer.prepare(&camera)
-	places := layer.find_places(&camera)
+	layer.tiles.center = camera.center
+	layer.tiles.scale = camera.world_size()
+	places := layer.find_places(&camera, image.Rect(-400, -300, 400, 300))
 	// The circles have a radius of 7, so this is one for every 3.5 pixels.
 	if count := len(places[0]); count < 20 || count > 22 {
 		t.Errorf("%d circles are drawn, want about 21", count)
 	}
-	if places[0][0] != (f32.Point{}) {
+	if places[0][0] != (pixel_point{}) {
 		t.Errorf("the first circle is at %v", places[0][0])
 	}
 }

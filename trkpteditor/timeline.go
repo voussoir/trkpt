@@ -43,6 +43,9 @@ const (
 	// A bucket with one point every second is drawn at full height.
 	timeline_full_count = density_bucket / 1000
 
+	// Gio redraws many short paths much faster than one long one.
+	bars_per_path = 50
+
 	time_field_format = "2006-01-02 15:04:05"
 )
 
@@ -635,7 +638,7 @@ func draw_bars(operations *op.Ops, heights []int, bottom int, finish func(clip.O
 			path.LineTo(f32.Pt(left, base))
 			path.Close()
 			count++
-			if count == points_per_path {
+			if count == bars_per_path {
 				flush()
 			}
 		}
