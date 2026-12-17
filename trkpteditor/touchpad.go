@@ -43,19 +43,27 @@ func (pad *touchpad) take() float64 {
 const wheel_step = 120
 
 // A wheel_watcher decides whether Windows' wheel messages are from a touchpad.
-// Windows sends the same messages for both, but touchpads and their momentum move
-// by small amounts. Some mice with very smooth wheels do as well, and can't be
-// told apart.
+// Windows sends the same messages for both, but it also reports when fingers are on
+// a touchpad. The distance doesn't help, because many mice have wheels that move by
+// small amounts too. All of the times are from the messages.
 type wheel_watcher struct {
+	last_touch  time.Duration
 	last_time   time.Duration
 	is_touchpad bool
 }
 
-func (watcher *wheel_watcher) is_from_touchpad(distance int, is_labeled bool, now time.Duration) bool {
-	// Part of a swipe can be a whole step by chance.
+// touched is for each report of fingers on a touchpad.
+func (watcher *wheel_watcher) touched(now time.Duration) {
+	watcher.last_touch = now
+}
+
+func (watcher *wheel_watcher) is_from_touchpad(is_labeled bool, now time.Duration) bool {
+	// Touchpads report many times each second, until the fingers are lifted.
+	const just_touched = 200 * time.Millisecond
+	// After that, the swipe can continue by itself for a while.
 	const same_swipe = 400 * time.Millisecond
-	is_continuing := watcher.is_touchpad && now-watcher.last_time < same_swipe
-	watcher.is_touchpad = is_labeled || is_continuing || distance%wheel_step != 0
+	is_continuing := watcher.is_touchpad && (now-watcher.last_time).Abs() < same_swipe
+	watcher.is_touchpad = is_labeled || is_continuing || (now-watcher.last_touch).Abs() < just_touched
 	watcher.last_time = now
 	return watcher.is_touchpad
 }

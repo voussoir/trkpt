@@ -156,23 +156,37 @@ func TestTellingTouchpadsFromWheels(t *testing.T) {
 	var watcher wheel_watcher
 	for _, example := range []struct {
 		milliseconds int
-		distance     int
+		is_touch     bool
 		is_labeled   bool
 		want         bool
 	}{
-		{0, 120, false, false},
-		{50, -240, false, false},
-		{1000, 7, false, true},
-		// A whole step in the middle of a swipe.
-		{1010, -120, false, true},
-		{1400, 120, false, true},
+		{10_000, false, false, false},
+		{10_010, false, false, false},
+		// Fingers begin to swipe.
+		{20_000, true, false, false},
+		{20_030, false, false, true},
+		{20_040, true, false, false},
+		{20_050, false, false, true},
+		// They were lifted, but the swipe continues.
+		{20_400, false, false, true},
+		{20_700, false, false, true},
 		// Later, it's a wheel again.
-		{3000, 120, false, false},
-		{4000, 120, true, true},
+		{22_000, false, false, false},
+		{22_010, false, false, false},
+		// Moving the mouse with a touchpad doesn't affect a wheel that's used later.
+		{30_000, true, false, false},
+		{30_500, false, false, false},
+		{40_000, false, true, true},
+		// Windows' clock starts again after 49 days.
+		{0, false, false, false},
 	} {
-		got := watcher.is_from_touchpad(example.distance, example.is_labeled, time.Duration(example.milliseconds)*time.Millisecond)
-		if got != example.want {
-			t.Errorf("%d at %d ms is from a touchpad is %v", example.distance, example.milliseconds, got)
+		now := time.Duration(example.milliseconds) * time.Millisecond
+		if example.is_touch {
+			watcher.touched(now)
+			continue
+		}
+		if got := watcher.is_from_touchpad(example.is_labeled, now); got != example.want {
+			t.Errorf("scrolling at %d ms is from a touchpad is %v", example.milliseconds, got)
 		}
 	}
 }

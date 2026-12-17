@@ -110,6 +110,7 @@ func (bar *native_menu) handle_event(received event.Event) {
 	menu_touchpad = bar.touchpad
 	bar.window.Run(func() {
 		bar.install()
+		watch_touches(bar.hwnd)
 		restore_window(bar.hwnd, bar.saved_window)
 	})
 }
@@ -297,6 +298,10 @@ func menu_wndproc(hwnd uintptr, message uintptr, wparam uintptr, lparam uintptr)
 
 	case (message == wm_pointerwheel || message == wm_pointerhwheel) && handle_wheel(message, wparam):
 		return 0
+
+	case message == wm_input:
+		// Only touchpads were asked for. Windows still has to clean up after this.
+		menu_wheel.touched(message_time())
 
 	case message == wm_show_popup:
 		select {
