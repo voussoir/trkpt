@@ -1,6 +1,7 @@
 package main
 
 import (
+	"slices"
 	"time"
 
 	"gioui.org/io/key"
@@ -21,6 +22,8 @@ type days_panel struct {
 	visibility string
 	here       *loaded_view
 	edits      int
+	// Whether the list should scroll to the day that is showing.
+	should_scroll bool
 	// Shows every day again during "When was I here".
 	all_button widget.Clickable
 	// Where a span begins, when Shift is held.
@@ -160,6 +163,12 @@ func (gui *editor) layout_day_list(gtx layout.Context) layout.Dimensions {
 	if gui.is_here() {
 		first = 1
 	}
+	if panel.should_scroll {
+		panel.should_scroll = false
+		if row := slices.IndexFunc(panel.rows, gui.is_day_showing); row >= 0 {
+			panel.list.show_row(row + first)
+		}
+	}
 	return panel.list.layout(gtx, len(panel.rows)+first, func(gtx layout.Context, index int) layout.Dimensions {
 		if index < first {
 			return gui.layout_all_days_row(gtx)
@@ -206,10 +215,13 @@ func (gui *editor) layout_all_days_row(gtx layout.Context) layout.Dimensions {
 	})
 }
 
-func (gui *editor) layout_day_row(gtx layout.Context, button *widget.Clickable, summary day_summary) layout.Dimensions {
+func (gui *editor) is_day_showing(summary day_summary) bool {
 	times := summary.day.times(gui.location)
-	is_selected := !gui.is_every_day_here() && times.start < gui.times.end && times.end > gui.times.start
-	return gui.kit.row(gtx, button, day_row_dp, is_selected, func(gtx layout.Context) layout.Dimensions {
+	return !gui.is_every_day_here() && times.start < gui.times.end && times.end > gui.times.start
+}
+
+func (gui *editor) layout_day_row(gtx layout.Context, button *widget.Clickable, summary day_summary) layout.Dimensions {
+	return gui.kit.row(gtx, button, day_row_dp, gui.is_day_showing(summary), func(gtx layout.Context) layout.Dimensions {
 		children := []layout.FlexChild{
 			layout.Flexed(1, gui.kit.label_widget(summary.day.format(date_format), theme.text)),
 		}

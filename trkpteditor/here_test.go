@@ -820,3 +820,55 @@ func TestTheTrackShortcutsFollowTheList(t *testing.T) {
 		}
 	}
 }
+
+func TestSteppingScrollsTheDays(t *testing.T) {
+	var points []placed_point
+	for date := 1; date <= 30; date++ {
+		points = append(points, placed_point{"phone", december(date, 9, 0), 40.0001, 10})
+	}
+	for _, is_here := range []bool{false, true} {
+		tester := new_editor_tester(t)
+		gui := tester.gui
+		gui.open(database_with_places(t, points))
+		tester.wait(t)
+		// The first row is for every day, during "When was I here".
+		first := 0
+		if is_here {
+			first = 1
+			gui.view.camera.center = world_from_lat_lon(40, 10)
+			gui.view.camera.zoom = 17
+			tester.frame()
+			gui.when_was_i_here()
+			tester.wait(t)
+		}
+		gui.show_day(day{2026, time.December, 30})
+		tester.wait(t)
+		list := &gui.days.list
+		step := func(x float32, date int) {
+			t.Helper()
+			tester.click(x, test_day_buttons_y)
+			tester.wait(t)
+			if want := (day{2026, time.December, date}).times(time.UTC); gui.times != want {
+				t.Fatalf("showing %s, want December %d", describe_shown(gui), date)
+			}
+			row := 30 - date + first
+			top := row*day_row_dp - (list.Position.First*day_row_dp + list.Position.Offset)
+			if top < 0 || top+day_row_dp > list.view_height {
+				t.Errorf("here is %v: December %d is at %d, in a list %d high", is_here, date, top, list.view_height)
+			}
+		}
+		for date := 29; date >= 1; date-- {
+			step(test_previous_x, date)
+		}
+		for date := 2; date <= 30; date++ {
+			step(test_next_x, date)
+		}
+		// Choosing from the list leaves it where it is.
+		list.Position.First, list.Position.Offset = 5, 3
+		gui.click_day(day{2026, time.December, 24}, false)
+		tester.wait(t)
+		if list.Position.First != 5 || list.Position.Offset != 3 {
+			t.Errorf("clicking a day scrolled to %d", list.Position.First)
+		}
+	}
+}

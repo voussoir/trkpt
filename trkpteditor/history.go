@@ -131,6 +131,7 @@ func (gui *editor) begin_loading() {
 	gui.restoring = nil
 	gui.growing = nil
 	gui.is_loading_times = false
+	gui.is_stepping_days = false
 }
 
 // reload reads what is showing again, for when it's out of date.

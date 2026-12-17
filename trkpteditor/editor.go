@@ -126,6 +126,8 @@ type editor struct {
 	growing *growing_tracks
 	// Whether the loader is reading a range of times, which clears the area.
 	is_loading_times bool
+	// Whether it is looking for the previous or next day.
+	is_stepping_days bool
 
 	zones       zones_panel
 	zone_button widget.Clickable
@@ -292,11 +294,13 @@ func (gui *editor) show_previous_day() {
 	if gui.is_here() {
 		if found, ok := gui.find_day_here(-1); ok {
 			gui.show_day(found)
+			gui.days.should_scroll = true
 		}
 		return
 	}
 	gui.remember()
 	gui.begin_loading()
+	gui.is_stepping_days = true
 	gui.source.open_previous_day(gui.current.path, gui.times.start, gui.hidden_devices(), gui.location)
 }
 
@@ -307,11 +311,13 @@ func (gui *editor) show_next_day() {
 	if gui.is_here() {
 		if found, ok := gui.find_day_here(1); ok {
 			gui.show_day(found)
+			gui.days.should_scroll = true
 		}
 		return
 	}
 	gui.remember()
 	gui.begin_loading()
+	gui.is_stepping_days = true
 	gui.source.open_next_day(gui.current.path, gui.times.end, gui.hidden_devices(), gui.location)
 }
 
@@ -349,6 +355,8 @@ func (gui *editor) handle_result(result *load_result) {
 	restoring := gui.restoring
 	gui.restoring = nil
 	gui.is_loading_times = false
+	is_stepping_days := gui.is_stepping_days
+	gui.is_stepping_days = false
 	if result.err != nil {
 		gui.growing = nil
 		if restoring != nil && restoring.is_going_back {
@@ -417,6 +425,7 @@ func (gui *editor) handle_result(result *load_result) {
 			gui.timeline.show(gui.times)
 		}
 	}
+	gui.days.should_scroll = is_stepping_days
 	gui.refresh_shown()
 	if growing := gui.growing; growing != nil && gui.wanted == nil {
 		gui.growing = nil
