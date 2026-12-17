@@ -51,7 +51,7 @@ func (tester *editor_tester) select_times(t *testing.T, device_id string, moment
 
 // load_day shows a whole day, even during "When was I here".
 func (gui *editor) load_day(date day) {
-	gui.load_times(date.times(gui.location), true)
+	gui.load_times(date.times(gui.location), map_fits)
 }
 
 func (gui *editor) has_action(action menu_action) bool {

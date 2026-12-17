@@ -106,7 +106,7 @@ func (gui *editor) restore(state restored_state) {
 		gui.source.open_area(gui.current.path, *state.area)
 	} else {
 		gui.is_loading_times = true
-		gui.source.open_times(gui.current.path, state.times, false)
+		gui.source.open_times(gui.current.path, state.times, map_stays)
 	}
 }
 

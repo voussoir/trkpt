@@ -302,7 +302,7 @@ func (gui *editor) drag_timeline(x float32) {
 			line.has_changed = true
 			gui.remember()
 		}
-		gui.show_times(times, false)
+		gui.show_times(times, map_stays)
 	}
 }
 
@@ -497,7 +497,7 @@ func (gui *editor) submit_time_fields() {
 	}
 	if valid && times != gui.times {
 		gui.remember()
-		gui.show_times(times, true)
+		gui.show_times(times, map_fits_if_empty)
 		line.show(times)
 	}
 }

@@ -121,7 +121,7 @@ func TestHidingVisits(t *testing.T) {
 func TestNarrowingTheTimesNarrowsTheVisits(t *testing.T) {
 	tester := here_tester(t)
 	gui := tester.gui
-	gui.show_times(time_range{december(4, 0, 0).UnixMilli(), december(6, 0, 0).UnixMilli()}, true)
+	gui.show_times(time_range{december(4, 0, 0).UnixMilli(), december(6, 0, 0).UnixMilli()}, map_fits)
 	tester.wait(t)
 	expect_shown(t, gui, 1, 2)
 	if len(gui.found.rows) != 2 {
@@ -237,6 +237,66 @@ func TestSelectingAVisitShowsIt(t *testing.T) {
 	expect_visible("zoomed in")
 	if camera.zoom > 23 {
 		t.Errorf("the zoom is still %v", camera.zoom)
+	}
+}
+
+// These are about which actions move the map, so that it feels the same everywhere.
+func TestWhatMovesTheMap(t *testing.T) {
+	second := day{2026, time.December, 2}
+	type_times := func(gui *editor, start string, end string) {
+		gui.timeline.start_field.editor.SetText(start)
+		gui.timeline.end_field.editor.SetText(end)
+		gui.submit_time_fields()
+	}
+	for _, example := range []struct {
+		name     string
+		is_here  bool
+		act      func(tester *editor_tester, gui *editor)
+		is_moved bool
+	}{
+		{"isolating", false, func(tester *editor_tester, gui *editor) {
+			tester.select_times(t, "phone", december(1, 9, 1))
+			gui.isolate_segment()
+		}, false},
+		{"isolating during When was I here", true, func(tester *editor_tester, gui *editor) {
+			tester.select_times(t, "phone", december(1, 9, 1))
+			gui.isolate_segment()
+		}, false},
+		{"typing a time with points in view", false, func(tester *editor_tester, gui *editor) {
+			type_times(gui, "2026-12-01 09:00", "2026-12-01 09:10")
+		}, false},
+		{"typing a time without any in view", false, func(tester *editor_tester, gui *editor) {
+			type_times(gui, "2026-12-01 09:04", "2026-12-01 09:10")
+		}, true},
+		{"typing a time with nothing in it", false, func(tester *editor_tester, gui *editor) {
+			type_times(gui, "2026-11-01", "2026-11-02")
+		}, false},
+		{"typing a time during When was I here", true, func(tester *editor_tester, gui *editor) {
+			type_times(gui, "2026-12-01", "2026-12-02")
+		}, false},
+		{"choosing a day", false, func(tester *editor_tester, gui *editor) { gui.show_day(second) }, true},
+		{"clearing the area", true, func(tester *editor_tester, gui *editor) { gui.clear_area() }, false},
+		{"fitting", false, func(tester *editor_tester, gui *editor) { gui.handle_menu(menu_fit_track) }, true},
+	} {
+		tester := leaving_tester(t)
+		gui := tester.gui
+		if !example.is_here {
+			gui.load_day(day{2026, time.December, 1})
+			tester.wait(t)
+		}
+		// Only some of the track is in view.
+		gui.view.camera.center = world_from_lat_lon(40.0003, 10.0002)
+		gui.view.camera.zoom = 17.5
+		tester.frame()
+		before := gui.view.camera
+		example.act(tester, gui)
+		tester.wait(t)
+		if is_moved := gui.view.camera != before; is_moved != example.is_moved {
+			t.Errorf("%s: the map moved is %v", example.name, is_moved)
+		}
+		if window := gui.timeline.window; window.start > gui.times.start || window.end < gui.times.end {
+			t.Errorf("%s: the timeline doesn't show the range", example.name)
+		}
 	}
 }
 
@@ -552,7 +612,7 @@ func TestEveryRangeHasTracks(t *testing.T) {
 	gui.found.tracks[phone].is_hidden = true
 	gui.refresh_shown()
 	expect_shown(t, gui, 0, 1)
-	gui.show_times(time_range{december(1, 9, 0).UnixMilli(), december(3, 0, 0).UnixMilli()}, false)
+	gui.show_times(time_range{december(1, 9, 0).UnixMilli(), december(3, 0, 0).UnixMilli()}, map_stays)
 	tester.wait(t)
 	expect_shown(t, gui, 1, 1)
 	gui.load_day(day{2026, time.December, 2})
@@ -722,7 +782,7 @@ func TestHomepointsAreSelectedBeforePoints(t *testing.T) {
 func TestIsolateSegment(t *testing.T) {
 	tester := here_tester(t)
 	gui := tester.gui
-	gui.show_times(time_range{december(1, 9, 0).UnixMilli(), december(1, 9, 1).UnixMilli()}, false)
+	gui.show_times(time_range{december(1, 9, 0).UnixMilli(), december(1, 9, 1).UnixMilli()}, map_stays)
 	point := gui.shown[0].points[0]
 	start, end, ok := gui.view.tracks.find_segment(point)
 	if !ok || start != point.time || end != point.time {

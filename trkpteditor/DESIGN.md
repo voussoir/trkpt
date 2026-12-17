@@ -182,6 +182,16 @@ Back doesn't affect edits, which have Undo. Changing what's shown never discards
 - The User-Agent is `voussoir/trkpteditor v0.1.0`, with the number taken from `VERSION`.
 - Requesting tiles reveals the areas being viewed to the tile server. Trackpoints are never sent anywhere.
 
+### When the map moves by itself
+
+Going somewhere new moves the map, but narrowing down what is already showing doesn't.
+
+- **Shows everything:** opening a database, choosing a day without an area, and **Fit track**.
+- **Moves only if something isn't completely in view:** choosing a track, or a day while an area is chosen. It pans, and only zooms out if it has to.
+- **Shows everything only if no points are in view:** typing a time.
+- **Goes to one place:** choosing a homepoint, and **Back**, which returns to where the map was.
+- **Stays:** everything else, such as **When was I here**, clearing the area, **Isolate segment**, dragging the timeline, **Use as start** and **Use as end**, ticks, devices and editing.
+
 ## Editing points
 
 | Tool | Behavior |

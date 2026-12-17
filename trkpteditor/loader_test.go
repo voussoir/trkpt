@@ -216,7 +216,7 @@ func TestOnlyTheNewestLoadIsReported(t *testing.T) {
 	// Otherwise the first load could be abandoned before it gets this far.
 	<-begun
 	wanted := day{2026, time.December, 15}.times(time.UTC)
-	source.open_times(path, wanted, false)
+	source.open_times(path, wanted, map_stays)
 	result := wait_for_result(t, source)
 	if result.err != nil || result.view.times != wanted {
 		t.Fatalf("the result was %+v", result)

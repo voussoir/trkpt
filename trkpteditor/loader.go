@@ -42,9 +42,21 @@ type loaded_view struct {
 	has_previous bool
 	has_next     bool
 
-	// Whether the map should move to show the tracks.
-	should_fit bool
+	map_move map_move
+	// Whether the timeline should show the new range, and the lists begin at the top.
+	is_new_range bool
 }
+
+// A map_move is whether to move the map to show everything that was loaded. Going
+// somewhere new moves it, but narrowing down what is already showing doesn't.
+type map_move int
+
+const (
+	map_stays map_move = iota
+	map_fits
+	// Only if none of the points can be seen otherwise.
+	map_fits_if_empty
+)
 
 // A device_track is the points from one device, in order of time.
 type device_track struct {
@@ -93,7 +105,8 @@ func (source *loader) open_latest(path string, location *time.Location) {
 		if err != nil {
 			return err
 		}
-		view.should_fit = true
+		view.map_move = map_fits
+		view.is_new_range = true
 		return read_times(ctx, connection, view, chosen.times(location))
 	})
 }
@@ -132,9 +145,10 @@ func (source *loader) choose_latest(
 	return day_from_milliseconds(latest, location), nil
 }
 
-func (source *loader) open_times(path string, times time_range, should_fit bool) {
+func (source *loader) open_times(path string, times time_range, move map_move) {
 	source.start(path, func(ctx context.Context, connection *sql.DB, view *loaded_view) error {
-		view.should_fit = should_fit
+		view.map_move = move
+		view.is_new_range = move != map_stays
 		return read_times(ctx, connection, view, times)
 	})
 }
@@ -181,7 +195,8 @@ func read_day_of(
 	if !found {
 		return err_no_more_days
 	}
-	view.should_fit = true
+	view.map_move = map_fits
+	view.is_new_range = true
 	return read_times(ctx, connection, view, day_from_milliseconds(moment, location).times(location))
 }
 
@@ -230,7 +245,7 @@ func (source *loader) open_trip(path string, device_id string, start_time int64,
 		if err != nil {
 			return err
 		}
-		view.should_fit = true
+		view.is_new_range = true
 		return read_times(ctx, connection, view, time_range{start: first, end: last + 1})
 	})
 }

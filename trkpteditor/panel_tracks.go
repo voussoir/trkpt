@@ -76,7 +76,7 @@ func (panel *tracks_panel) hide(hidden []track_span) {
 // list_tracks must be called whenever gui.current changes.
 func (gui *editor) list_tracks(hidden []track_span) {
 	list := gui.found.list
-	if gui.current.should_fit || gui.is_here() {
+	if gui.current.is_new_range || gui.is_here() {
 		list.Position = layout.Position{}
 	}
 	tracks := find_tracks(gui.current.tracks)
@@ -147,7 +147,7 @@ func (gui *editor) clear_area() {
 
 	gui.remember()
 	before := gui.times
-	gui.load_times(times, false)
+	gui.load_times(times, map_stays)
 	gui.show_on_timeline(times, before)
 	gui.growing = growing
 }

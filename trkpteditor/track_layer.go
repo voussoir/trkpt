@@ -136,6 +136,19 @@ func (layer *track_layer) find_point(camera *map_camera, x float64, y float64, l
 	return found, ok
 }
 
+func (layer *track_layer) has_point_in_view(camera *map_camera) bool {
+	screen := camera.visible_bounds()
+	for index := range layer.tracks {
+		for _, point := range layer.tracks[index].points {
+			point.x += math.Round(camera.center.x - point.x)
+			if point.x >= screen.min.x && point.x <= screen.max.x && point.y >= screen.min.y && point.y <= screen.max.y {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // visit_brush finds every point that a round brush touches while moving in a
 // straight line. The radius is in world units.
 func (layer *track_layer) visit_brush(

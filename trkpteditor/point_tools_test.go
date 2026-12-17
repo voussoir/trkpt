@@ -503,7 +503,7 @@ func TestAddedPointsFollowTheView(t *testing.T) {
 	tester.wait(t)
 	expect_shown(t, gui, 1, 0)
 	// Only the new point is in this range.
-	gui.show_times(time_range{december(1, 9, 1).UnixMilli(), december(1, 9, 3).UnixMilli()}, false)
+	gui.show_times(time_range{december(1, 9, 1).UnixMilli(), december(1, 9, 3).UnixMilli()}, map_stays)
 	tester.wait(t)
 	expect_shown(t, gui, 1, 0)
 }

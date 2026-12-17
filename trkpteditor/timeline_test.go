@@ -84,7 +84,7 @@ func TestDraggingTheMiddleMovesTheRange(t *testing.T) {
 
 func TestDraggingOutsideTheRangeSelectsANewOne(t *testing.T) {
 	tester := opened_tester(t)
-	tester.gui.show_times(time_range{at_hour(9, 2), at_hour(9, 6)}, false)
+	tester.gui.show_times(time_range{at_hour(9, 2), at_hour(9, 6)}, map_stays)
 	tester.wait(t)
 	window := tester.gui.timeline.window
 
@@ -257,7 +257,7 @@ func TestChangingTheTimeZoneKeepsTheDate(t *testing.T) {
 
 	// A range that isn't whole days stays at the same moments.
 	times := time_range{at_hour(9, 8), at_hour(9, 10)}
-	tester.gui.show_times(times, false)
+	tester.gui.show_times(times, map_stays)
 	tester.gui.set_location(time.UTC)
 	tester.wait(t)
 	if tester.gui.times != times {

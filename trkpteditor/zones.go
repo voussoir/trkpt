@@ -88,7 +88,7 @@ func (gui *editor) set_location(location *time.Location) {
 	whole_days := gui.times.start == first.times(gui.location).start && gui.times.end == last.times(gui.location).end
 	gui.location = location
 	if whole_days && gui.current.area == nil {
-		gui.show_times(time_range{start: first.times(location).start, end: last.times(location).end}, false)
+		gui.show_times(time_range{start: first.times(location).start, end: last.times(location).end}, map_stays)
 	}
 }
 

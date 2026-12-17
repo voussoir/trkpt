@@ -79,7 +79,7 @@ func TestLoadingDoesNotWaitForTheMouse(t *testing.T) {
 func TestTheMapDoesNotWaitForTheMouse(t *testing.T) {
 	tester := opened_tester(t)
 	gui := tester.gui
-	gui.load_times(time_range{start: at_hour(1, 0), end: at_hour(10, 0)}, true)
+	gui.load_times(time_range{start: at_hour(1, 0), end: at_hour(10, 0)}, map_fits)
 	tester.wait(t)
 	if len(gui.shown) != 2 {
 		t.Fatalf("%d devices are showing, want 2", len(gui.shown))

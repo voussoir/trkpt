@@ -141,8 +141,8 @@ type editor struct {
 }
 
 type wanted_times struct {
-	times      time_range
-	should_fit bool
+	times    time_range
+	map_move map_move
 }
 
 func new_editor(view *map_view, source *loader, density *density_index, shaper *text.Shaper) *editor {
@@ -236,9 +236,9 @@ func (gui *editor) open(path string) {
 // show_times changes the range of times that is showing. For "When was I here", it
 // narrows down the points that were found. This can be called for every movement
 // of the mouse.
-func (gui *editor) show_times(times time_range, should_fit bool) {
+func (gui *editor) show_times(times time_range, move map_move) {
 	if !gui.is_here() {
-		gui.load_times(times, should_fit)
+		gui.load_times(times, move)
 		return
 	}
 	if times.end <= times.start {
@@ -247,12 +247,19 @@ func (gui *editor) show_times(times time_range, should_fit bool) {
 	gui.problem = ""
 	gui.times = times
 	gui.refresh_shown()
-	gui.view.fit_requested = should_fit
+	gui.move_map(move)
+}
+
+// move_map must be called after refresh_shown.
+func (gui *editor) move_map(move map_move) {
+	if move == map_fits || (move == map_fits_if_empty && !gui.view.tracks.has_point_in_view(&gui.view.camera)) {
+		gui.view.fit_requested = true
+	}
 }
 
 // load_times shows every point in a range of times, wherever they are. Only the
 // latest range is loaded.
-func (gui *editor) load_times(times time_range, should_fit bool) {
+func (gui *editor) load_times(times time_range, move map_move) {
 	if gui.current == nil || times.end <= times.start {
 		return
 	}
@@ -260,7 +267,7 @@ func (gui *editor) load_times(times time_range, should_fit bool) {
 	gui.times = times
 	gui.restoring = nil
 	gui.growing = nil
-	gui.wanted = &wanted_times{times: times, should_fit: should_fit}
+	gui.wanted = &wanted_times{times: times, map_move: move}
 	gui.refresh_shown()
 }
 
@@ -274,11 +281,11 @@ func (gui *editor) show_day(chosen day) {
 func (gui *editor) choose_times(times time_range) {
 	gui.remember()
 	if !gui.is_here() {
-		gui.load_times(times, true)
+		gui.load_times(times, map_fits)
 		return
 	}
 	before := gui.times
-	gui.show_times(times, false)
+	gui.show_times(times, map_stays)
 	gui.show_on_timeline(times, before)
 	if camera := &gui.view.camera; !gui.view.tracks.is_empty() {
 		camera.bring_into_view(gui.view.tracks.bounds, fit_margin_dp*camera.density)
@@ -353,7 +360,7 @@ func (gui *editor) handle_loading() {
 		wanted := gui.wanted
 		gui.wanted = nil
 		gui.is_loading_times = true
-		gui.source.open_times(gui.current.path, wanted.times, wanted.should_fit)
+		gui.source.open_times(gui.current.path, wanted.times, wanted.map_move)
 	}
 }
 
@@ -440,8 +447,8 @@ func (gui *editor) handle_result(result *load_result) {
 		gui.growing = nil
 		gui.grow_selection(growing)
 	}
-	if result.view.should_fit {
-		gui.view.fit_requested = true
+	gui.move_map(result.view.map_move)
+	if result.view.is_new_range {
 		if is_new {
 			gui.timeline.show(gui.times)
 		} else {
@@ -731,12 +738,12 @@ func (gui *editor) handle_menu(action menu_action) {
 	case menu_use_start:
 		if first, _ := gui.selection.times(); len(gui.selection.points) > 0 {
 			gui.remember()
-			gui.show_times(time_range{start: first, end: max(gui.times.end, first+1)}, false)
+			gui.show_times(time_range{start: first, end: max(gui.times.end, first+1)}, map_stays)
 		}
 	case menu_use_end:
 		if _, last := gui.selection.times(); len(gui.selection.points) > 0 {
 			gui.remember()
-			gui.show_times(time_range{start: min(gui.times.start, last), end: last + 1}, false)
+			gui.show_times(time_range{start: min(gui.times.start, last), end: last + 1}, map_stays)
 		}
 	case menu_restore_points:
 		gui.change_selected(false)

@@ -170,9 +170,9 @@ func TestTheBrushOnlyTouchesWhatItShould(t *testing.T) {
 
 	// Outside the range of times.
 	tester = erasing_tester(t)
-	tester.gui.show_times(time_range{december(5, 0, 0).UnixMilli(), december(6, 0, 0).UnixMilli()}, false)
+	tester.gui.show_times(time_range{december(5, 0, 0).UnixMilli(), december(6, 0, 0).UnixMilli()}, map_stays)
 	everything(tester)
-	tester.gui.show_times(tester.gui.current.times, false)
+	tester.gui.show_times(tester.gui.current.times, map_stays)
 	expect_shown(t, tester.gui, 2, 0)
 
 	// Just outside the brush.
@@ -313,7 +313,7 @@ func TestToolKeys(t *testing.T) {
 func TestErasingUpdatesTheDays(t *testing.T) {
 	tester := erasing_tester(t)
 	gui := tester.gui
-	gui.load_times(time_range{december(1, 0, 0).UnixMilli(), december(6, 0, 0).UnixMilli()}, false)
+	gui.load_times(time_range{december(1, 0, 0).UnixMilli(), december(6, 0, 0).UnixMilli()}, map_stays)
 	tester.wait(t)
 	totals := func() map[int]int {
 		gui.update_days()
