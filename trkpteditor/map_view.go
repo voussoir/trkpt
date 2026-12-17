@@ -39,13 +39,13 @@ const (
 	// How many zoom levels out to look for a tile to show while one is loading.
 	max_placeholder_levels = 6
 
-	zoom_button_dp     = 40
-	zoom_icon_dp       = 20
-	map_margin_dp      = 12
-	fit_margin_dp      = 48
-	map_text_size      = 12
-	map_text_inset_dp  = 4
-	zoom_button_gap_dp = 8
+	map_button_dp     = 40
+	map_icon_dp       = 20
+	map_margin_dp     = 12
+	fit_margin_dp     = 48
+	map_text_size     = 12
+	map_text_inset_dp = 4
+	map_button_gap_dp = 8
 )
 
 type map_view struct {
@@ -59,6 +59,9 @@ type map_view struct {
 	selected_home   int64
 	has_home        bool
 	searched_area   *area
+	// on_search is called for "When was I here", which needs an open database.
+	on_search  func()
+	can_search bool
 	// on_clear_area is called when the X on the outline of the area is clicked.
 	on_clear_area func()
 
@@ -115,9 +118,11 @@ type map_view struct {
 	home_icon          *widget.Icon
 	zoom_in_icon       *widget.Icon
 	zoom_out_icon      *widget.Icon
+	search_icon        *widget.Icon
 	close_icon         *widget.Icon
 	zoom_in_button     widget.Clickable
 	zoom_out_button    widget.Clickable
+	search_button      widget.Clickable
 	area_button        widget.Clickable
 	attribution_button widget.Clickable
 
@@ -151,6 +156,7 @@ func new_map_view(tiles *tile_store, shaper *text.Shaper) *map_view {
 		on_stroke:      func(world_point, world_point, float64) {},
 		on_stroke_end:  func(bool) {},
 		on_clear_area:  func() {},
+		on_search:      func() {},
 		begin_drag:     func(float64, float64) bool { return false },
 		continue_drag:  func(float64, float64) {},
 		end_drag:       func(bool) {},
@@ -164,6 +170,7 @@ func new_map_view(tiles *tile_store, shaper *text.Shaper) *map_view {
 		home_icon:     must_load_icon("homepoint"),
 		zoom_in_icon:  must_load_icon("zoom_in"),
 		zoom_out_icon: must_load_icon("zoom_out"),
+		search_icon:   must_load_icon("when_was_i_here"),
 		close_icon:    close_icon,
 	}
 }
@@ -202,7 +209,7 @@ func (view *map_view) layout(gtx layout.Context) layout.Dimensions {
 	area.Pop()
 
 	view.layout_area_button(gtx)
-	view.layout_zoom_buttons(gtx)
+	view.layout_map_buttons(gtx)
 	view.layout_attribution(gtx)
 	view.layout_problem(gtx)
 	view.layout_controls(gtx)
@@ -215,6 +222,11 @@ func (view *map_view) handle_buttons(gtx layout.Context) {
 	}
 	for view.zoom_out_button.Clicked(gtx) {
 		view.camera.step_zoom(-1, view.camera.width/2, view.camera.height/2)
+	}
+	for view.search_button.Clicked(gtx) {
+		if view.can_search {
+			view.on_search()
+		}
 	}
 	for view.attribution_button.Clicked(gtx) {
 		open_in_browser(attribution_url)
@@ -554,48 +566,61 @@ func draw_image_part(
 	paint.PaintOp{}.Add(operations)
 }
 
-// zoom_buttons_bounds is at the top right of the map.
-func (view *map_view) zoom_buttons_bounds(gtx layout.Context) image.Rectangle {
-	side := gtx.Dp(zoom_button_dp)
+// map_buttons_bounds is at the top right of the map.
+func (view *map_view) map_buttons_bounds(gtx layout.Context) image.Rectangle {
+	side := gtx.Dp(map_button_dp)
 	margin := gtx.Dp(map_margin_dp)
 	right := int(view.camera.width) - margin
-	return image.Rect(right-side, margin, right, margin+2*side+gtx.Dp(zoom_button_gap_dp))
+	return image.Rect(right-side, margin, right, margin+3*side+2*gtx.Dp(map_button_gap_dp))
 }
 
-func (view *map_view) layout_zoom_buttons(gtx layout.Context) {
-	side := gtx.Dp(zoom_button_dp)
-	bounds := view.zoom_buttons_bounds(gtx)
-
-	zoom_in_at := op.Offset(bounds.Min).Push(gtx.Ops)
-	layout_icon_button(gtx, &view.zoom_in_button, view.zoom_in_icon, side)
-	zoom_in_at.Pop()
-
-	zoom_out_at := op.Offset(image.Pt(bounds.Min.X, bounds.Max.Y-side)).Push(gtx.Ops)
-	layout_icon_button(gtx, &view.zoom_out_button, view.zoom_out_icon, side)
-	zoom_out_at.Pop()
+// layout_map_buttons has the zoom buttons, with When was I here below them.
+func (view *map_view) layout_map_buttons(gtx layout.Context) {
+	side := gtx.Dp(map_button_dp)
+	position := view.map_buttons_bounds(gtx).Min
+	button := func(clickable *widget.Clickable, icon *widget.Icon, look button_look) {
+		defer op.Offset(position).Push(gtx.Ops).Pop()
+		layout_icon_button(gtx, clickable, icon, side, look)
+		position.Y += side + gtx.Dp(map_button_gap_dp)
+	}
+	button(&view.zoom_in_button, view.zoom_in_icon, button_look{})
+	button(&view.zoom_out_button, view.zoom_out_icon, button_look{})
+	button(&view.search_button, view.search_icon, button_look{
+		is_disabled: !view.can_search, is_selected: view.searched_area != nil,
+	})
 }
 
+// layout_icon_button only uses the parts of the look that aren't about its contents.
 func layout_icon_button(
 	gtx layout.Context,
 	button *widget.Clickable,
 	icon *widget.Icon,
 	side int,
+	look button_look,
 ) {
 	size := image.Pt(side, side)
 	gtx.Constraints = layout.Exact(size)
 	button.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		background := theme.background
-		if button.Hovered() {
+		background, icon_color := theme.background, theme.text
+		if look.is_disabled {
+			icon_color = theme.text_faded
+		} else if button.Hovered() {
 			background = theme.hover
 		}
 		paint.FillShape(gtx.Ops, theme.border, clip.Rect{Max: size}.Op())
-		paint.FillShape(gtx.Ops, background, clip.Rect(image.Rect(1, 1, side-1, side-1)).Op())
-		pointer.CursorPointer.Add(gtx.Ops)
+		inside := clip.Rect(image.Rect(1, 1, side-1, side-1)).Op()
+		paint.FillShape(gtx.Ops, background, inside)
+		if look.is_selected {
+			paint.FillShape(gtx.Ops, theme.selected, inside)
+		}
+		if !look.is_disabled {
+			pointer.CursorPointer.Add(gtx.Ops)
+		}
 
 		return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			icon_side := gtx.Dp(zoom_icon_dp)
+			icon_side := gtx.Dp(map_icon_dp)
 			gtx.Constraints = layout.Exact(image.Pt(icon_side, icon_side))
-			return icon.Layout(gtx, theme.text)
+			return icon.Layout(gtx, icon_color)
 		})
 	})
 }

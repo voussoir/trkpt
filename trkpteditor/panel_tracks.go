@@ -394,12 +394,6 @@ func (gui *editor) set_all_tracks_hidden(is_hidden bool) {
 
 func (gui *editor) handle_tracks(gtx layout.Context) {
 	panel := &gui.found
-	for gui.here_button.Clicked(gtx) {
-		gui.when_was_i_here()
-	}
-	for gui.clear_area_button.Clicked(gtx) {
-		gui.clear_area()
-	}
 	for gui.previous_track_button.Clicked(gtx) {
 		gui.step_track(-1)
 	}
@@ -447,30 +441,11 @@ func (gui *editor) layout_tracks_panel(gtx layout.Context) layout.Dimensions {
 	gui.update_track_rows()
 	_, has_previous := gui.found.find_next(-1)
 	_, has_next := gui.found.find_next(1)
-	return layout_pinned_rows(gtx, gui.layout_track_list, gui.layout_here_row, func(gtx layout.Context) layout.Dimensions {
+	return layout_pinned_rows(gtx, gui.layout_track_list, func(gtx layout.Context) layout.Dimensions {
 		return gui.layout_step_buttons(
 			gtx, &gui.previous_track_button, &gui.next_track_button, "Previous track", "Next track", has_previous, has_next,
 		)
 	})
-}
-
-// layout_here_row has an X for clearing the area while there is one.
-func (gui *editor) layout_here_row(gtx layout.Context) layout.Dimensions {
-	size := gtx.Constraints.Max
-	right := size.X
-	if gui.is_here() {
-		right -= size.Y
-		place(gtx, image.Rect(right, 0, size.X, size.Y), func(gtx layout.Context) layout.Dimensions {
-			return gui.kit.button(gtx, &gui.clear_area_button, button_look{icon: "close", is_centered: true, is_selected: true})
-		})
-	}
-	place(gtx, image.Rect(0, 0, right, size.Y), func(gtx layout.Context) layout.Dimensions {
-		return gui.kit.button(gtx, &gui.here_button, button_look{
-			icon: "when_was_i_here", label: "When was I here",
-			is_centered: true, is_selected: gui.is_here(), is_disabled: gui.current == nil,
-		})
-	})
-	return layout.Dimensions{Size: size}
 }
 
 // layout_step_buttons is a row with Previous and Next.

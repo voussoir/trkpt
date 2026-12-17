@@ -59,7 +59,7 @@ Panels can't leave the main window. Gio supports several windows but can't set t
 
 This lists the tracks that match what was chosen, with the latest first. See [Choosing what to view](#choosing-what-to-view). Each row is one continuous track from one device, with its date, starting time, length and number of points. Many are very short, which can make them worth cleaning up.
 
-The **When was I here** button is at the top. It's highlighted while an area is chosen, and then there's an X beside it for clearing the area. Below it, Previous and Next step to the earlier or later track. Ctrl+[ goes up the list, to the later track, and Ctrl+] goes down, to the earlier one (Cmd on a Mac).
+At the top, Previous and Next step to the earlier or later track. Ctrl+[ goes up the list, to the later track, and Ctrl+] goes down, to the earlier one (Cmd on a Mac).
 
 - All tracks are ticked at first. Untick one to hide it, which also protects it from editing. Nothing else in this panel hides or shows anything.
 - Click a track to select its points, or Shift-click to add them to the selection. An unticked track can't be clicked. A track is highlighted while all of its points are selected, however that was done.
@@ -130,7 +130,7 @@ When a database is opened, today is loaded. If today has no points, the most rec
 ### By place: When was I here
 
 1. Move the map to a place, by panning or choosing a homepoint.
-2. Press **When was I here**, at the top of the Tracks panel.
+2. Press **When was I here**, which is the button with the crosshair below the zoom buttons on the map. It's highlighted while an area is chosen.
 
 As in trkpt, this shows every point inside the area visible on the map, from any date. The start and end times change to the earliest and latest of those points, so any day that was chosen before is forgotten. To combine them, press **When was I here** first, and then choose a day.
 
@@ -142,7 +142,7 @@ If nothing is found, the list is simply empty, and the range of times stays the 
 
 The area is outlined and stays fixed while you pan. It only changes when you press **When was I here** again.
 
-**Clearing the area.** There's an X beside the button, and another on the top right corner of the outline. If that corner is out of view, the X stays at the edge of the map for as long as some of the outline can be seen. Both show everything again, wherever it is, without moving the map. The range of times becomes:
+**Clearing the area.** There's an X on the top right corner of the outline. If that corner is out of view, the X stays at the edge of the map, because there is no other button for this. It shows everything again, wherever it is, without moving the map. The range of times becomes:
 
 1. The one that's showing, if it was changed since the search, such as by choosing a day.
 2. Otherwise, the whole days of whatever is selected, from the first until the last.

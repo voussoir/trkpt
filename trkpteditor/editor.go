@@ -115,8 +115,6 @@ type editor struct {
 	details    details_panel
 	timeline   timeline
 
-	here_button       widget.Clickable
-	clear_area_button widget.Clickable
 	// The range from before "When was I here", and the one from before a search that
 	// hasn't finished.
 	before_search time_range
@@ -169,6 +167,7 @@ func new_editor(view *map_view, source *loader, density *density_index, shaper *
 	view.on_lasso = gui.end_lasso
 	view.on_right_click = gui.right_click_map
 	view.on_clear_area = gui.clear_area
+	view.on_search = gui.when_was_i_here
 	view.layout_controls = gui.layout_tool_controls
 	gui.add_panels()
 	gui.panels.changed = gui.settings_changed
@@ -604,6 +603,7 @@ func (gui *editor) layout(gtx layout.Context) layout.Dimensions {
 	gui.handle_keys(gtx)
 	gui.handle_editing(gtx)
 	gui.update_menu()
+	gui.view.can_search = gui.current != nil
 
 	size := gtx.Constraints.Max
 	// Everything is inside this area, so it receives every click as well.

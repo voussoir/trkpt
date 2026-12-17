@@ -140,7 +140,7 @@ func (tester *editor_tester) tracks_top() float32 {
 
 // click_track clicks a row of the list of tracks.
 func (tester *editor_tester) click_track(row int) {
-	top := tester.tracks_top() + panel_title_dp + 2*pinned_row_dp + track_header_dp
+	top := tester.tracks_top() + panel_title_dp + pinned_row_dp + track_header_dp
 	tester.click(120, top+(float32(row)+0.5)*track_row_dp)
 }
 
@@ -177,7 +177,7 @@ func TestClickingVisits(t *testing.T) {
 	}
 
 	// Previous is earlier, and the list has the latest first.
-	buttons_y := tester.tracks_top() + panel_title_dp + pinned_row_dp*3/2
+	buttons_y := tester.tracks_top() + panel_title_dp + pinned_row_dp/2
 	gui.handle_menu(menu_previous_track)
 	expect("previous", 1, 1)
 	tester.click(test_previous_x, buttons_y)
@@ -253,9 +253,26 @@ func TestIsolatingLeavesTheArea(t *testing.T) {
 	}
 }
 
-// The X is at the right of the first row of the Tracks panel.
+// click_clear_area clicks the X on the map.
 func (tester *editor_tester) click_clear_area() {
-	tester.click(250-pinned_row_dp/2, tester.tracks_top()+panel_title_dp+pinned_row_dp/2)
+	position, _ := tester.area_button()
+	tester.click(position.X, position.Y)
+}
+
+// click_search clicks the last of the buttons at the top right of the map.
+func (tester *editor_tester) click_search() {
+	gtx := layout.Context{Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}}
+	bounds := tester.gui.view.map_buttons_bounds(gtx)
+	left := tester.gui.panels.dock_size(&tester.gui.panels.left)
+	tester.click(float32(left+bounds.Min.X+map_button_dp/2), float32(toolbar_height_dp+bounds.Max.Y-map_button_dp/2))
+}
+
+func TestTheSearchButtonNeedsADatabase(t *testing.T) {
+	tester := new_editor_tester(t)
+	tester.click_search()
+	if tester.gui.source.is_loading() || tester.gui.problem != "" {
+		t.Errorf("it did something, and the problem is %q", tester.gui.problem)
+	}
 }
 
 func TestClearingTheArea(t *testing.T) {
@@ -275,11 +292,15 @@ func TestClearingTheArea(t *testing.T) {
 	}
 	expect_shown(t, gui, 1, 2)
 
-	// Without an area, the same place is a part of the first button.
-	tester.click_clear_area()
+	// Clicking the button doesn't reach the map.
+	gui.set_tool(tool_eraser)
+	tester.click_search()
 	tester.wait(t)
 	if !gui.is_here() {
 		t.Fatal("the button didn't search")
+	}
+	if gui.has_unsaved() || gui.view.camera != camera {
+		t.Error("the click reached the map")
 	}
 	// A range that was chosen since the search is kept.
 	gui.show_day(day{2026, time.December, 1})
@@ -311,7 +332,7 @@ func TestClearingTheAreaFromTheMap(t *testing.T) {
 
 	// Just after searching, the outline is at the edges of the map.
 	bounds, ok := gui.view.area_button_bounds(gtx)
-	if !ok || !bounds.In(whole) || bounds.Overlaps(gui.view.zoom_buttons_bounds(gtx)) {
+	if !ok || !bounds.In(whole) || bounds.Overlaps(gui.view.map_buttons_bounds(gtx)) {
 		t.Errorf("the button is at %v", bounds)
 	}
 	// With room for it, it's on the corner.
@@ -330,16 +351,18 @@ func TestClearingTheAreaFromTheMap(t *testing.T) {
 	if !ok || bounds.Overlaps(outline) || bounds.Min.X > outline.Max.X+2 {
 		t.Errorf("the button is at %v, and the outline is at %v", bounds, outline)
 	}
-	// Inside the area, there is no outline for it to belong to.
-	camera.zoom = 19
-	if _, ok := gui.view.area_button_bounds(gtx); ok {
-		t.Error("the button is showing without the outline")
+	// There is no other button for it, so it stays inside the map wherever that is.
+	for _, example := range []struct{ lat, lon, zoom float64 }{
+		{40, 10, 19}, {40, 12, 16}, {40, 8, 16}, {42, 10, 16}, {38, 10, 16}, {38, 8, 24},
+	} {
+		camera.center = world_from_lat_lon(example.lat, example.lon)
+		camera.zoom = example.zoom
+		bounds, ok := gui.view.area_button_bounds(gtx)
+		if !ok || !bounds.In(whole) || bounds.Overlaps(gui.view.map_buttons_bounds(gtx)) {
+			t.Errorf("from %+v, the button is at %v", example, bounds)
+		}
 	}
 	camera.zoom = 16
-	camera.center = world_from_lat_lon(40, 12)
-	if _, ok := gui.view.area_button_bounds(gtx); ok {
-		t.Error("the button is showing somewhere else")
-	}
 
 	// It works with any tool, and the map underneath doesn't notice.
 	camera.center = world_from_lat_lon(40, 10)

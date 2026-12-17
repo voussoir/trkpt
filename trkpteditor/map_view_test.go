@@ -172,9 +172,9 @@ func TestSeparateClicksAreNotADoubleClick(t *testing.T) {
 func TestZoomButtons(t *testing.T) {
 	tester := new_map_tester(t)
 	center := tester.view.camera.center
-	const button_x = 1000 - map_margin_dp - zoom_button_dp/2
-	const zoom_in_y = map_margin_dp + zoom_button_dp/2
-	const zoom_out_y = zoom_in_y + zoom_button_dp + zoom_button_gap_dp
+	const button_x = 1000 - map_margin_dp - map_button_dp/2
+	const zoom_in_y = map_margin_dp + map_button_dp/2
+	const zoom_out_y = zoom_in_y + map_button_dp + map_button_gap_dp
 
 	// Quick clicks on a button must not also double click the map beneath it.
 	tester.click(button_x, zoom_in_y)
