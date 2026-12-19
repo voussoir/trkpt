@@ -13,4 +13,8 @@ move /y build\rsrc_windows_amd64.syso . > nul
 go build -buildvcs=false -trimpath -ldflags="-s -w -H=windowsgui" -o trkpteditor.exe .
 del rsrc_windows_amd64.syso
 
+rem Under deepseek's working directory, this may be needed to restore the
+rem folder's trust level:
+rem icacls "." /setintegritylevel "(OI)(CI)M" /T /C
+
 rmdir /s /q build
