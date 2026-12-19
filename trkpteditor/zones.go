@@ -49,13 +49,8 @@ func describe_zone(location *time.Location, moment int64) string {
 	if location == time.Local {
 		name = "Computer's time zone"
 	}
-	_, seconds := time.UnixMilli(moment).In(location).Zone()
-	sign := "+"
-	if seconds < 0 {
-		sign = "-"
-		seconds = -seconds
-	}
-	return fmt.Sprintf("%s (UTC%s%02d:%02d)", name, sign, seconds/3600, seconds/60%60)
+	offset := time.UnixMilli(moment).In(location).Format("-07:00")
+	return fmt.Sprintf("%s (UTC%s)", name, offset)
 }
 
 // matching_zones finds names by part of the city or region. A complete name from
