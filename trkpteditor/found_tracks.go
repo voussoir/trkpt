@@ -1,6 +1,10 @@
 package main
 
-import "sort"
+import (
+	"cmp"
+	"slices"
+	"sort"
+)
 
 // A found_track is a run of one device's points from what was loaded, with no gap
 // longer than stop_over_threshold. Erased points still count towards this, so that
@@ -36,7 +40,10 @@ func (value *found_track) contains(moment int64) bool {
 }
 
 func has_time(points []trkpt, moment int64) bool {
-	return len(filter_times(points, time_range{start: moment, end: moment + 1})) > 0
+	_, found := slices.BinarySearchFunc(points, moment, func(point trkpt, moment int64) int {
+		return cmp.Compare(point.time, moment)
+	})
+	return found
 }
 
 // find_tracks lists the latest first.
