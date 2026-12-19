@@ -95,6 +95,24 @@ func TestCreatingAHomepoint(t *testing.T) {
 	}
 }
 
+func TestFocusingAHomepointWithAUnicodeName(t *testing.T) {
+	tester := home_tester(t)
+	gui := tester.gui
+	gui.home_form.name.SetText("Café")
+	gui.home_form.radius.SetText(format_radius(50))
+	gui.submit_home_form()
+	tester.frame()
+
+	gui.home_form.name.SetCaret(0, 0)
+	gui.home_form.wants_focus = true
+	tester.frame()
+
+	caret, _ := gui.home_form.name.Selection()
+	if caret != 4 || gui.home_form.name.SelectedText() != "Café" {
+		t.Errorf("the caret is at rune %d with %q selected, want rune 4 and the whole name", caret, gui.home_form.name.SelectedText())
+	}
+}
+
 func TestEditingAHomepoint(t *testing.T) {
 	tester := home_tester(t)
 	gui := tester.gui

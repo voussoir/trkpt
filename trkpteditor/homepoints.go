@@ -7,6 +7,7 @@ import (
 	"math/rand/v2"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"gioui.org/io/key"
 	"gioui.org/layout"
@@ -177,7 +178,7 @@ func (gui *editor) handle_home_form(gtx layout.Context, home homepoint) {
 
 	if form.wants_focus {
 		form.wants_focus = false
-		form.name.SetCaret(len([]rune(home.name)), 0)
+		form.name.SetCaret(utf8.RuneCountInString(home.name), 0)
 		gtx.Execute(key.FocusCmd{Tag: &form.name})
 	}
 	for _, field := range []*widget.Editor{&form.name, &form.radius} {
