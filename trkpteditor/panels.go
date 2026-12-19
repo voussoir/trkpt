@@ -181,17 +181,10 @@ func (area *panel_area) hide(id panel_id) {
 }
 
 func (area *panel_area) raise(id panel_id) {
-	area.floating = append(without_panel(area.floating, id), id)
-}
-
-func without_panel(panels []panel_id, id panel_id) []panel_id {
-	var remaining []panel_id
-	for _, candidate := range panels {
-		if candidate != id {
-			remaining = append(remaining, candidate)
-		}
-	}
-	return remaining
+	area.floating = slices.DeleteFunc(slices.Clone(area.floating), func(candidate panel_id) bool {
+		return candidate == id
+	})
+	area.floating = append(area.floating, id)
 }
 
 func (area *panel_area) docks() []*dock {
@@ -217,20 +210,18 @@ func (area *panel_area) undock(id panel_id) {
 	if group == nil {
 		return
 	}
-	group.Panels = without_panel(group.Panels, id)
+	group.Panels = slices.DeleteFunc(slices.Clone(group.Panels), func(candidate panel_id) bool {
+		return candidate == id
+	})
 	if len(group.Panels) > 0 {
 		if group.Active == id {
 			group.Active = group.Panels[0]
 		}
 		return
 	}
-	var remaining []*dock_group
-	for _, candidate := range side.Groups {
-		if candidate != group {
-			remaining = append(remaining, candidate)
-		}
-	}
-	side.Groups = remaining
+	side.Groups = slices.DeleteFunc(slices.Clone(side.Groups), func(candidate *dock_group) bool {
+		return candidate == group
+	})
 }
 
 func (group *dock_group) open_panels(area *panel_area) []panel_id {
@@ -415,7 +406,9 @@ func (area *panel_area) loosen(current *panel) {
 }
 
 func (area *panel_area) drop(id panel_id, target drop_target) {
-	area.floating = without_panel(area.floating, id)
+	area.floating = slices.DeleteFunc(slices.Clone(area.floating), func(candidate panel_id) bool {
+		return candidate == id
+	})
 	if target.join {
 		group := target.dock.Groups[target.position]
 		group.Panels = append(group.Panels, id)

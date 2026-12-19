@@ -132,6 +132,47 @@ func TestDroppingAPanelBetweenGroups(t *testing.T) {
 	}
 }
 
+func TestRaisingAFloatingPanelMovesItToTheFront(t *testing.T) {
+	area := &panel_area{floating: []panel_id{panel_days, panel_tracks, panel_details}}
+	previous := area.floating
+	area.raise(panel_tracks)
+
+	if want := []panel_id{panel_days, panel_details, panel_tracks}; !reflect.DeepEqual(area.floating, want) {
+		t.Errorf("%v is floating, want %v", area.floating, want)
+	}
+	if want := []panel_id{panel_days, panel_tracks, panel_details}; !reflect.DeepEqual(previous, want) {
+		t.Errorf("raising the panel changed the previous slice to %v", previous)
+	}
+}
+
+func TestUndockingPanelsRemovesThemFromTheirGroups(t *testing.T) {
+	first := &dock_group{Panels: []panel_id{panel_days, panel_tracks}, Active: panel_days}
+	second := &dock_group{Panels: []panel_id{panel_details}, Active: panel_details}
+	area := &panel_area{}
+	area.left.Groups = []*dock_group{first, second}
+	previous_panels := first.Panels
+	previous_groups := area.left.Groups
+
+	area.undock(panel_days)
+	if want := []panel_id{panel_tracks}; !reflect.DeepEqual(first.Panels, want) || first.Active != panel_tracks {
+		t.Errorf("the group has %v with %s active, want %v", first.Panels, first.Active, want)
+	}
+	if want := []panel_id{panel_days, panel_tracks}; !reflect.DeepEqual(previous_panels, want) {
+		t.Errorf("undocking changed the previous panels to %v", previous_panels)
+	}
+	if len(area.left.Groups) != 2 {
+		t.Fatalf("the left dock has %v", dock_layout(area.left))
+	}
+
+	area.undock(panel_tracks)
+	if len(area.left.Groups) != 1 || area.left.Groups[0] != second {
+		t.Errorf("the left dock has %v, want only the other group", dock_layout(area.left))
+	}
+	if want := []*dock_group{first, second}; !reflect.DeepEqual(previous_groups, want) {
+		t.Errorf("undocking changed the previous groups to %v", previous_groups)
+	}
+}
+
 func TestClosingAndReopeningAPanel(t *testing.T) {
 	tester := new_panels_tester(t)
 	tester.click(250-panel_title_dp/2, test_panels_top+panel_title_dp/2)
