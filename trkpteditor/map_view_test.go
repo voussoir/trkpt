@@ -143,30 +143,13 @@ func TestScrollingZoomsAtTheCursor(t *testing.T) {
 	}
 }
 
-func TestDoubleClickZoomsIn(t *testing.T) {
+func TestRepeatedClicksDoNotZoom(t *testing.T) {
 	tester := new_map_tester(t)
-	tester.click(300, 300)
-	if tester.view.camera.zoom != 12 {
-		t.Fatal("a single click changed the zoom")
-	}
-	tester.click(300, 300)
-	if tester.view.camera.zoom != 13 {
-		t.Fatalf("after a double click the zoom is %v, want 13", tester.view.camera.zoom)
-	}
-	tester.click(300, 300)
-	if tester.view.camera.zoom != 13 {
-		t.Error("a third click was counted as another double click")
-	}
-}
-
-func TestSeparateClicksAreNotADoubleClick(t *testing.T) {
-	tester := new_map_tester(t)
-	tester.click(300, 300)
-	tester.click(350, 300)
-	tester.clock += time.Second
-	tester.click(350, 300)
-	if tester.view.camera.zoom != 12 {
-		t.Errorf("the zoom is %v, want 12", tester.view.camera.zoom)
+	for click := 1; click <= 3; click++ {
+		tester.click(300, 300)
+		if tester.view.camera.zoom != 12 {
+			t.Fatalf("click %d changed the zoom to %v, want 12", click, tester.view.camera.zoom)
+		}
 	}
 }
 
@@ -177,7 +160,7 @@ func TestZoomButtons(t *testing.T) {
 	const zoom_in_y = map_margin_dp + map_button_dp/2
 	const zoom_out_y = zoom_in_y + map_button_dp + map_button_gap_dp
 
-	// Quick clicks on a button must not also double click the map beneath it.
+	// Zoom buttons keep working when clicked repeatedly.
 	tester.click(button_x, zoom_in_y)
 	tester.click(button_x, zoom_in_y)
 	if tester.view.camera.zoom != 14 {

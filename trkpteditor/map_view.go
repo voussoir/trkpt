@@ -6,7 +6,6 @@ import (
 	"image/color"
 	"math"
 	"slices"
-	"time"
 
 	"gioui.org/f32"
 	"gioui.org/font"
@@ -32,8 +31,6 @@ const (
 	// as trkpt's zoom buttons.
 	scroll_per_zoom_level = 240
 
-	double_click_time     = 400 * time.Millisecond
-	double_click_distance = 6
 	// A click can move this far without counting as dragging the map.
 	click_distance_dp = 4
 
@@ -133,10 +130,6 @@ type map_view struct {
 	drag_distance float64
 	// Whether this could still turn out to be a click with the right button.
 	is_right_click bool
-
-	last_press_time     time.Duration
-	last_press_position f32.Point
-	can_double_click    bool
 }
 
 func new_map_view(tiles *tile_store, shaper *text.Shaper) *map_view {
@@ -284,11 +277,7 @@ func (view *map_view) handle_pointer(gtx layout.Context) {
 				// Clicking with Shift adds to the selection, so that doesn't drag it.
 				if !view.is_adding && view.begin_drag(float64(moved.Position.X), float64(moved.Position.Y)) {
 					view.is_object_dragged = true
-					view.can_double_click = false
 					continue
-				}
-				if view.tool == tool_select {
-					view.handle_double_click(gtx, moved)
 				}
 				view.outline = []world_point{view.camera.world_from_screen(float64(moved.Position.X), float64(moved.Position.Y))}
 				view.outline_start = moved.Position
@@ -401,23 +390,6 @@ func (view *map_view) cancel() bool {
 	view.end_stroke(false)
 	view.stop_dragging(false)
 	return true
-}
-
-func (view *map_view) handle_double_click(gtx layout.Context, press pointer.Event) {
-	distance := press.Position.Sub(view.last_press_position)
-	limit := float64(gtx.Dp(double_click_distance))
-	is_double := view.can_double_click &&
-		press.Time-view.last_press_time <= double_click_time &&
-		math.Hypot(float64(distance.X), float64(distance.Y)) <= limit
-
-	view.last_press_time = press.Time
-	view.last_press_position = press.Position
-	// A third click should begin a new pair, not count as a second double click.
-	view.can_double_click = !is_double
-
-	if is_double {
-		view.camera.step_zoom(1, float64(press.Position.X), float64(press.Position.Y))
-	}
 }
 
 // A placed_tile is a tile and where to draw it. The column is not wrapped, so it

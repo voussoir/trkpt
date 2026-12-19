@@ -32,7 +32,8 @@ const (
 	timeline_header_dp        = 760
 	timeline_narrow_header_dp = 420
 	// How close the mouse must be to an end of the range to drag it.
-	timeline_grab_dp = 7
+	timeline_grab_dp  = 7
+	double_click_time = 400 * time.Millisecond
 
 	minute_milliseconds = 60 * 1000
 	hour_milliseconds   = 60 * minute_milliseconds
