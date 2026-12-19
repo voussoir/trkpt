@@ -99,8 +99,7 @@ func new_tile_store(url_template string, cache_folder string, changed func()) *t
 	store.context, store.cancel = context.WithCancel(context.Background())
 
 	for range tile_workers {
-		store.workers.Add(1)
-		go store.work()
+		store.workers.Go(store.work)
 	}
 	return store
 }
@@ -195,7 +194,6 @@ func (store *tile_store) next_key() (tile_key, bool) {
 }
 
 func (store *tile_store) work() {
-	defer store.workers.Done()
 	for {
 		key, ok := store.next_key()
 		if !ok {

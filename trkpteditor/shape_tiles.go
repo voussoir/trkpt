@@ -192,13 +192,11 @@ func (tiles *shape_tiles) draw(
 	}
 	close(next)
 	for range min(len(missing), runtime.GOMAXPROCS(0)) {
-		workers.Add(1)
-		go func() {
-			defer workers.Done()
+		workers.Go(func() {
 			for index := range next {
 				pictures[index] = draw_tile(missing[index].Mul(shape_tile_side), looks, shapes[missing[index]])
 			}
-		}()
+		})
 	}
 	workers.Wait()
 	for index, tile := range missing {
