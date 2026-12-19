@@ -24,3 +24,20 @@ func TestSelectedDotsNearEachOtherAreDrawnOnce(t *testing.T) {
 		t.Errorf("the first circle is at %v", places[0][0])
 	}
 }
+
+func TestPreviewEraseHidesSelectedDots(t *testing.T) {
+	camera := map_camera{center: world_point{x: 0.5, y: 0.5}, zoom: 10, density: 1, width: 800, height: 600}
+	layer := &dot_layer{is_selected: true}
+	var dots []dot
+	for index, x := range []float32{400, 450, 500} {
+		dots = append(dots, dot{id: int64(index + 1), position: camera.world_from_screen(float64(x), 300)})
+	}
+	layer.set(dots)
+	layer.tiles.center = camera.center
+	layer.tiles.scale = camera.world_size()
+	layer.preview_erase(map[int64]bool{2: true})
+	places := layer.find_places(&camera, image.Rect(-400, -300, 400, 300))
+	if len(places[0]) != 2 {
+		t.Errorf("%d selected circles are drawn, want 2", len(places[0]))
+	}
+}

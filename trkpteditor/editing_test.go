@@ -235,11 +235,14 @@ func TestRestoringPointsThatWereErasedBefore(t *testing.T) {
 func TestEscapeCancelsAStroke(t *testing.T) {
 	tester := erasing_tester(t)
 	tester.hold(pointer.Press, tester.on_map(40.0002, 10))
-	if len(tester.gui.view.touched.dots) != 1 {
-		t.Errorf("%d points are marked, want 1", len(tester.gui.view.touched.dots))
+	if len(tester.gui.view.tracks.preview_erased) != 1 {
+		t.Errorf("%d points are hidden, want 1", len(tester.gui.view.tracks.preview_erased))
 	}
 	tester.press_key(key.NameEscape)
 	tester.hold(pointer.Release, tester.on_map(40.0002, 10))
+	if tester.gui.view.tracks.preview_erased != nil {
+		t.Error("the points are still hidden after cancelling")
+	}
 	expect_shown(t, tester.gui, 3, 2)
 	if tester.gui.view.tool != tool_eraser {
 		t.Error("cancelling the stroke also changed the tool")

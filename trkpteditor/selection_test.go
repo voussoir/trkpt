@@ -403,6 +403,34 @@ func TestErasedPointsInTheSelection(t *testing.T) {
 	}
 }
 
+func TestSelectedPointsDisappearWhileErasing(t *testing.T) {
+	tester := here_tester(t)
+	gui := tester.gui
+	gui.select_all()
+	gui.set_tool(tool_eraser)
+	gui.view.brush_radius = 4
+	tester.frame()
+	selected_before := len(gui.selection.points)
+	count_before := gui.selection.count(false)
+	touched := tester.on_map(40.0002, 10)
+
+	tester.hold(pointer.Press, touched)
+	if len(gui.view.chosen.preview_erased) != 1 {
+		t.Errorf("%d selected points are hidden, want 1", len(gui.view.chosen.preview_erased))
+	}
+	if len(gui.selection.points) != selected_before || gui.selection.count(false) != count_before {
+		t.Error("the selection changed before the mouse button was released")
+	}
+
+	tester.hold(pointer.Release, touched)
+	if gui.view.chosen.preview_erased != nil {
+		t.Error("the selected points are still hidden after the stroke")
+	}
+	if gui.selection.count(false) != count_before-1 {
+		t.Errorf("%d points are selected, want %d", gui.selection.count(false), count_before-1)
+	}
+}
+
 func TestSelectingEverything(t *testing.T) {
 	tester := here_tester(t)
 	gui := tester.gui

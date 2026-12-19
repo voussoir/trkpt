@@ -181,7 +181,7 @@ func (gui *editor) move_points(x float64, y float64) {
 			if after, ok := moved[point.id]; ok {
 				point = after
 			}
-			dots = append(dots, dot{position: world_from_lat_lon(point.lat, point.lon), device_index: device.device_index})
+			dots = append(dots, dot{id: point.id, position: world_from_lat_lon(point.lat, point.lon), device_index: device.device_index})
 		}
 	}
 	gui.view.chosen.set(dots)

@@ -111,6 +111,7 @@ func draw_circle(gtx layout.Context, x float64, y float64, radius float64, width
 }
 
 type dot struct {
+	id           int64
 	position     world_point
 	device_index int
 }
@@ -121,10 +122,13 @@ type dot_layer struct {
 	dots        []dot
 	is_selected bool
 	tiles       shape_tiles
+	// Dots that the eraser has touched during the current stroke.
+	preview_erased map[int64]bool
 }
 
 func (layer *dot_layer) set(dots []dot) {
 	layer.dots = dots
+	layer.preview_erased = nil
 	layer.tiles.clear()
 }
 
@@ -136,6 +140,20 @@ func (layer *dot_layer) redraw() {
 func (layer *dot_layer) add(added dot) {
 	layer.dots = append(layer.dots, added)
 	layer.tiles.clear()
+}
+
+// preview_erase hides points from the drawing without changing the selection.
+func (layer *dot_layer) preview_erase(points map[int64]bool) {
+	layer.preview_erased = points
+	layer.tiles.clear()
+}
+
+// clear_preview_erase shows every point again. The selection was not changed.
+func (layer *dot_layer) clear_preview_erase() {
+	if layer.preview_erased != nil {
+		layer.preview_erased = nil
+		layer.tiles.clear()
+	}
 }
 
 func (layer *dot_layer) layout(gtx layout.Context, camera *map_camera) {
@@ -194,6 +212,9 @@ func (layer *dot_layer) find_places(camera *map_camera, bounds image.Rectangle) 
 	drawn := make(map[cell]bool)
 	places := make(map[int][]pixel_point)
 	for _, current := range layer.dots {
+		if layer.preview_erased != nil && layer.preview_erased[current.id] {
+			continue
+		}
 		point := current.position
 		point.x += math.Round(layer.tiles.center.x - point.x)
 		center := layer.tiles.relative(point)

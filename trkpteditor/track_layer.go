@@ -68,6 +68,9 @@ type track_layer struct {
 	end_icon   *widget.Icon
 
 	tiles shape_tiles
+	// Points that the eraser has touched during the current stroke. They stay
+	// in the committed tracks until the mouse button is released.
+	preview_erased map[int64]bool
 }
 
 func new_track_layer() *track_layer {
@@ -81,6 +84,7 @@ func new_track_layer() *track_layer {
 func (layer *track_layer) set_tracks(tracks []device_track) {
 	layer.tracks = nil
 	layer.bounds = empty_world_bounds()
+	layer.preview_erased = nil
 	layer.tiles.clear()
 
 	var previous world_point
@@ -112,6 +116,20 @@ func (layer *track_layer) set_tracks(tracks []device_track) {
 // redraw is needed when only the colors have changed.
 func (layer *track_layer) redraw() {
 	layer.tiles.clear()
+}
+
+// preview_erase hides points from the drawing without changing the tracks.
+func (layer *track_layer) preview_erase(points map[int64]bool) {
+	layer.preview_erased = points
+	layer.tiles.clear()
+}
+
+// clear_preview_erase shows every point again. The tracks were not changed.
+func (layer *track_layer) clear_preview_erase() {
+	if layer.preview_erased != nil {
+		layer.preview_erased = nil
+		layer.tiles.clear()
+	}
 }
 
 // find_point returns the nearest point within a distance in pixels.
@@ -276,6 +294,10 @@ func (layer *track_layer) layout_markers(gtx layout.Context, camera *map_camera)
 }
 
 func (layer *track_layer) add_lines(track *drawn_track, bounds image.Rectangle, add func(line_shape)) {
+	if layer.preview_erased != nil {
+		layer.add_preview_lines(track, bounds, add)
+		return
+	}
 	for segment, first := range track.segments {
 		last := track.segment_end(segment) - 1
 		previous := layer.tiles.relative(track.points[first])
@@ -294,11 +316,48 @@ func (layer *track_layer) add_lines(track *drawn_track, bounds image.Rectangle, 
 	}
 }
 
+func (layer *track_layer) add_preview_lines(track *drawn_track, bounds image.Rectangle, add func(line_shape)) {
+	for segment, segment_first := range track.segments {
+		first, last := -1, -1
+		for index := segment_first; index < track.segment_end(segment); index++ {
+			if layer.preview_erased[track.source.points[index].id] {
+				continue
+			}
+			if first < 0 {
+				first = index
+			}
+			last = index
+		}
+		if first < 0 || first == last {
+			continue
+		}
+		previous := layer.tiles.relative(track.points[first])
+		for index := first + 1; index <= last; index++ {
+			if layer.preview_erased[track.source.points[index].id] {
+				continue
+			}
+			corner := layer.tiles.relative(track.points[index])
+			is_close := math.Abs(corner.x-previous.x) < line_detail && math.Abs(corner.y-previous.y) < line_detail
+			if is_close && index < last {
+				continue
+			}
+			if max(corner.x, previous.x) >= float64(bounds.Min.X) && min(corner.x, previous.x) <= float64(bounds.Max.X) &&
+				max(corner.y, previous.y) >= float64(bounds.Min.Y) && min(corner.y, previous.y) <= float64(bounds.Max.Y) {
+				add(line_shape{from: previous, to: corner})
+			}
+			previous = corner
+		}
+	}
+}
+
 func (layer *track_layer) add_points(track *drawn_track, bounds image.Rectangle, add func(line_shape)) {
 	// A cloud can have many points on the same pixel.
 	width := bounds.Dx()
 	drawn := make([]bool, width*bounds.Dy())
-	for _, point := range track.points {
+	for index, point := range track.points {
+		if layer.preview_erased != nil && layer.preview_erased[track.source.points[index].id] {
+			continue
+		}
 		center := layer.tiles.relative(point)
 		if center.x < float64(bounds.Min.X) || center.x >= float64(bounds.Max.X) ||
 			center.y < float64(bounds.Min.Y) || center.y >= float64(bounds.Max.Y) {
@@ -315,8 +374,19 @@ func (layer *track_layer) add_points(track *drawn_track, bounds image.Rectangle,
 func (layer *track_layer) layout_copy_markers(gtx layout.Context, camera *map_camera, copy float64) {
 	for index := range layer.tracks {
 		track := &layer.tracks[index]
-		for segment, start := range track.segments {
-			end := track.segment_end(segment) - 1
+		for segment, segment_start := range track.segments {
+			start, end := segment_start, track.segment_end(segment)-1
+			if layer.preview_erased != nil {
+				for start <= end && layer.preview_erased[track.source.points[start].id] {
+					start++
+				}
+				for end >= start && layer.preview_erased[track.source.points[end].id] {
+					end--
+				}
+			}
+			if start > end {
+				continue
+			}
 			// When they overlap, the start is easier to miss, so it goes on top.
 			if end != start {
 				layout_marker(gtx, camera, layer.end_icon, color_track_end, track.points[end], copy)

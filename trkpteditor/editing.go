@@ -71,6 +71,7 @@ func (gui *editor) continue_stroke(from world_point, to world_point, radius floa
 		gui.stroke = &stroke{deleted: view.tool == tool_eraser, touched: make(map[int64]bool)}
 	}
 	current := gui.stroke
+	before := len(current.points)
 	layer := view.tracks
 	if !current.deleted {
 		layer = gui.erased_tracks
@@ -82,14 +83,22 @@ func (gui *editor) continue_stroke(from world_point, to world_point, radius floa
 		}
 		current.touched[point.id] = true
 		current.points = append(current.points, point)
-		view.touched.add(dot{position: position, device_index: source.device_index})
+		if !current.deleted {
+			view.touched.add(dot{position: position, device_index: source.device_index})
+		}
 	})
+	if current.deleted && len(current.points) > before {
+		view.tracks.preview_erase(current.touched)
+		view.chosen.preview_erase(current.touched)
+	}
 }
 
 func (gui *editor) end_stroke(is_finished bool) {
 	current := gui.stroke
 	gui.stroke = nil
 	gui.view.touched.set(nil)
+	gui.view.tracks.clear_preview_erase()
+	gui.view.chosen.clear_preview_erase()
 	if !is_finished || current == nil || len(current.points) == 0 {
 		return
 	}

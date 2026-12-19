@@ -131,6 +131,41 @@ func TestPointsOnTheSamePixelAreSkipped(t *testing.T) {
 	}
 }
 
+func TestPreviewEraseSkipsPointsAndJoinsTheirNeighbors(t *testing.T) {
+	track := device_track{device_id: "phone"}
+	for index := range 3 {
+		track.points = append(track.points, trkpt{
+			id: int64(index + 1), time: int64(index * 1000), lat: 34.1 + float64(index)*0.001, lon: -117.7,
+		})
+	}
+	layer := new_track_layer()
+	layer.set_tracks([]device_track{track})
+	layer.tiles.center = layer.tracks[0].points[0]
+	layer.tiles.scale = 1 << 20
+	layer.preview_erase(map[int64]bool{2: true})
+
+	var lines []line_shape
+	layer.add_lines(&layer.tracks[0], image.Rect(-100, -100, 100, 100), func(shape line_shape) {
+		lines = append(lines, shape)
+	})
+	if len(lines) != 1 {
+		t.Fatalf("%d lines are drawn, want one from the first point to the last", len(lines))
+	}
+	first := layer.tiles.relative(layer.tracks[0].points[0])
+	last := layer.tiles.relative(layer.tracks[0].points[2])
+	if lines[0].from != first || lines[0].to != last {
+		t.Errorf("the line is from %v to %v, want %v to %v", lines[0].from, lines[0].to, first, last)
+	}
+
+	points := 0
+	layer.add_points(&layer.tracks[0], image.Rect(-100, -100, 100, 100), func(line_shape) {
+		points++
+	})
+	if points != 2 {
+		t.Errorf("%d points are drawn, want 2", points)
+	}
+}
+
 func TestColorOfDevice(t *testing.T) {
 	first := test_track(0, [3]float64{0, 1, 1})
 	second := test_track(2, [3]float64{0, 1, 1})

@@ -189,7 +189,7 @@ func (gui *editor) refresh_selection() {
 					continue
 				}
 				remaining[point.id] = is_erased
-				dots = append(dots, dot{position: track.points[index], device_index: source.device_index})
+				dots = append(dots, dot{id: point.id, position: track.points[index], device_index: source.device_index})
 				device := devices[source.device_id]
 				if device == nil {
 					device = &selected_device{device_id: source.device_id, device_index: source.device_index}
