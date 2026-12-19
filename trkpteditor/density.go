@@ -324,12 +324,11 @@ type day_summary struct {
 
 // counts_of returns nothing for a device that hasn't been counted yet.
 func (snapshot density_snapshot) counts_of(device_id string) []density_count {
-	for device, candidate := range snapshot.device_ids {
-		if candidate == device_id {
-			return snapshot.counts[device]
-		}
+	device := slices.Index(snapshot.device_ids, device_id)
+	if device < 0 {
+		return nil
 	}
-	return nil
+	return snapshot.counts[device]
 }
 
 // add counts one more point. They must be added in order.

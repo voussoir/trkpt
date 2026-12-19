@@ -66,3 +66,22 @@ func TestCountingSkipsHiddenPointsAndLongGaps(t *testing.T) {
 		t.Errorf("the range is %+v", times)
 	}
 }
+
+func TestLookingUpDeviceCounts(t *testing.T) {
+	phone := []density_count{{number: 1, count: 2}}
+	tablet := []density_count{{number: 2, count: 3}}
+	snapshot := density_snapshot{
+		device_ids: []string{"phone", "tablet"},
+		counts:     [][]density_count{phone, tablet},
+	}
+
+	if got := snapshot.counts_of("phone"); !reflect.DeepEqual(got, phone) {
+		t.Errorf("the phone has %v, want %v", got, phone)
+	}
+	if got := snapshot.counts_of("tablet"); !reflect.DeepEqual(got, tablet) {
+		t.Errorf("the tablet has %v, want %v", got, tablet)
+	}
+	if got := snapshot.counts_of("laptop"); got != nil {
+		t.Errorf("the laptop has %v, want nothing", got)
+	}
+}
