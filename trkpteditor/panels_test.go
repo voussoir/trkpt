@@ -173,6 +173,47 @@ func TestUndockingPanelsRemovesThemFromTheirGroups(t *testing.T) {
 	}
 }
 
+func TestChoosingTheActivePanel(t *testing.T) {
+	for _, example := range []struct {
+		name   string
+		open   map[panel_id]bool
+		active panel_id
+		want   panel_id
+	}{
+		{"active is open later in the group", map[panel_id]bool{panel_days: true, panel_tracks: true}, panel_tracks, panel_tracks},
+		{"active is closed", map[panel_id]bool{panel_days: true}, panel_details, panel_days},
+		{"fallback skips closed panels", map[panel_id]bool{panel_tracks: true}, panel_details, panel_tracks},
+		{"all are closed", map[panel_id]bool{}, panel_days, ""},
+	} {
+		area := &panel_area{panels: make(map[panel_id]*panel)}
+		group := &dock_group{Active: example.active}
+		for _, id := range []panel_id{panel_days, panel_tracks, panel_details} {
+			area.panels[id] = &panel{id: id, state: panel_state{IsOpen: example.open[id]}}
+			group.Panels = append(group.Panels, id)
+		}
+		if got := area.active_panel(group); got != example.want {
+			t.Errorf("%s: got %q, want %q", example.name, got, example.want)
+		}
+	}
+}
+
+func TestOnlyGroupsWithOpenPanelsAreVisible(t *testing.T) {
+	area := &panel_area{panels: map[panel_id]*panel{
+		panel_days:    {state: panel_state{IsOpen: true}},
+		panel_tracks:  {state: panel_state{IsOpen: false}},
+		panel_details: {state: panel_state{IsOpen: true}},
+	}}
+	closed := &dock_group{Panels: []panel_id{panel_tracks}, Active: panel_tracks}
+	open_later := &dock_group{Panels: []panel_id{panel_tracks, panel_days}, Active: panel_tracks}
+	open := &dock_group{Panels: []panel_id{panel_details}, Active: panel_details}
+	side := &dock{Groups: []*dock_group{closed, open_later, open}}
+
+	got := area.visible_groups(side)
+	if len(got) != 2 || got[0] != open_later || got[1] != open {
+		t.Errorf("the visible groups are %v, want the two groups with open panels in order", got)
+	}
+}
+
 func TestClosingAndReopeningAPanel(t *testing.T) {
 	tester := new_panels_tester(t)
 	tester.click(250-panel_title_dp/2, test_panels_top+panel_title_dp/2)

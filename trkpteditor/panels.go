@@ -237,14 +237,11 @@ func (group *dock_group) open_panels(area *panel_area) []panel_id {
 // active_panel is the tab that is showing. If the chosen one is closed, it is
 // the first that isn't.
 func (area *panel_area) active_panel(group *dock_group) panel_id {
-	open := group.open_panels(area)
-	for _, id := range open {
-		if id == group.Active {
-			return id
-		}
+	if slices.Contains(group.Panels, group.Active) && area.is_open(group.Active) {
+		return group.Active
 	}
-	if len(open) > 0 {
-		return open[0]
+	if index := slices.IndexFunc(group.Panels, area.is_open); index >= 0 {
+		return group.Panels[index]
 	}
 	return ""
 }
@@ -252,7 +249,7 @@ func (area *panel_area) active_panel(group *dock_group) panel_id {
 func (area *panel_area) visible_groups(side *dock) []*dock_group {
 	var visible []*dock_group
 	for _, group := range side.Groups {
-		if len(group.open_panels(area)) > 0 {
+		if slices.ContainsFunc(group.Panels, area.is_open) {
 			visible = append(visible, group)
 		}
 	}
