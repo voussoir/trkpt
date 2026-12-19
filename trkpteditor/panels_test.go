@@ -107,6 +107,31 @@ func TestDocking(t *testing.T) {
 	}
 }
 
+func TestDroppingAPanelBetweenGroups(t *testing.T) {
+	first := &dock_group{Panels: []panel_id{panel_days}, Active: panel_days, Weight: 0.4}
+	last := &dock_group{Panels: []panel_id{panel_tracks}, Active: panel_tracks, Weight: 0.6}
+	area := &panel_area{
+		panels: map[panel_id]*panel{
+			panel_homepoints: {id: panel_homepoints, state: panel_state{Width: 250}},
+		},
+	}
+	area.left.Groups = []*dock_group{first, last}
+	area.floating = []panel_id{panel_homepoints}
+
+	area.drop(panel_homepoints, drop_target{dock: &area.left, position: 1})
+
+	if len(area.left.Groups) != 3 || area.left.Groups[0] != first || area.left.Groups[2] != last {
+		t.Fatalf("the left dock has %v, want the new group between the originals", dock_layout(area.left))
+	}
+	inserted := area.left.Groups[1]
+	if !reflect.DeepEqual(inserted.Panels, []panel_id{panel_homepoints}) || inserted.Active != panel_homepoints || inserted.Weight != 1 {
+		t.Errorf("the inserted group is %+v", inserted)
+	}
+	if len(area.floating) != 0 {
+		t.Errorf("%v is still floating", area.floating)
+	}
+}
+
 func TestClosingAndReopeningAPanel(t *testing.T) {
 	tester := new_panels_tester(t)
 	tester.click(250-panel_title_dp/2, test_panels_top+panel_title_dp/2)

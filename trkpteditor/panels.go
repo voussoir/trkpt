@@ -3,6 +3,7 @@ package main
 import (
 	"image"
 	"math"
+	"slices"
 
 	"gioui.org/f32"
 	"gioui.org/io/pointer"
@@ -428,9 +429,7 @@ func (area *panel_area) drop(id panel_id, target drop_target) {
 			target.dock.Size = area.panels[id].state.Height
 		}
 	}
-	groups := append([]*dock_group(nil), target.dock.Groups[:target.position]...)
-	groups = append(groups, group)
-	target.dock.Groups = append(groups, target.dock.Groups[target.position:]...)
+	target.dock.Groups = slices.Insert(target.dock.Groups, target.position, group)
 }
 
 // find_drop_side returns nil if a panel dropped here would float.
