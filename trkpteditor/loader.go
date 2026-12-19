@@ -1,13 +1,14 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
 	"fmt"
 	"math"
 	"path/filepath"
-	"sort"
+	"slices"
 	"sync"
 	"time"
 )
@@ -227,11 +228,11 @@ func (source *loader) open_area(path string, bounds area) {
 			points = append(points, found...)
 		}
 		if len(parts) > 1 {
-			sort.SliceStable(points, func(a int, b int) bool {
-				if points[a].device_id != points[b].device_id {
-					return points[a].device_id < points[b].device_id
-				}
-				return points[a].time < points[b].time
+			slices.SortStableFunc(points, func(a trkpt, b trkpt) int {
+				return cmp.Or(
+					cmp.Compare(a.device_id, b.device_id),
+					cmp.Compare(a.time, b.time),
+				)
 			})
 		}
 		view.area = &bounds

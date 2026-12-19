@@ -1,6 +1,9 @@
 package main
 
-import "time"
+import (
+	"cmp"
+	"time"
+)
 
 // A day is a calendar date. It only becomes a range of times once a time zone
 // is chosen.
@@ -28,14 +31,16 @@ func (value day) times(location *time.Location) time_range {
 	return time_range{start: start.UnixMilli(), end: end.UnixMilli()}
 }
 
+func (value day) compare(other day) int {
+	return cmp.Or(
+		cmp.Compare(value.year, other.year),
+		cmp.Compare(value.month, other.month),
+		cmp.Compare(value.date, other.date),
+	)
+}
+
 func (value day) before(other day) bool {
-	if value.year != other.year {
-		return value.year < other.year
-	}
-	if value.month != other.month {
-		return value.month < other.month
-	}
-	return value.date < other.date
+	return value.compare(other) < 0
 }
 
 func (value day) format(layout string) string {

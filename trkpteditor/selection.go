@@ -1,8 +1,9 @@
 package main
 
 import (
+	"cmp"
 	"math"
-	"sort"
+	"slices"
 	"time"
 )
 
@@ -219,8 +220,8 @@ func (gui *editor) refresh_selection() {
 	for _, device := range devices {
 		selected.devices = append(selected.devices, *device)
 	}
-	sort.Slice(selected.devices, func(a int, b int) bool {
-		return selected.devices[a].device_index < selected.devices[b].device_index
+	slices.SortFunc(selected.devices, func(a selected_device, b selected_device) int {
+		return cmp.Compare(a.device_index, b.device_index)
 	})
 	gui.view.chosen.set(dots)
 	gui.find_selected_tracks()

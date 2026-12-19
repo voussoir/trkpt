@@ -68,8 +68,8 @@ func find_tracks(tracks []device_track) []found_track {
 			first = position
 		}
 	}
-	sort.SliceStable(found, func(a int, b int) bool {
-		return found[a].start_time > found[b].start_time
+	slices.SortStableFunc(found, func(a found_track, b found_track) int {
+		return cmp.Compare(b.start_time, a.start_time)
 	})
 	return found
 }

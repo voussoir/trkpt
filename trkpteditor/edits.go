@@ -1,8 +1,8 @@
 package main
 
 import (
+	"cmp"
 	"slices"
-	"sort"
 )
 
 // A point_edit changes one point. Points are never really added or removed. A new
@@ -262,14 +262,14 @@ func (log *edit_log) unsaved() change_set {
 		}
 		changes.points = append(changes.points, change)
 	}
-	sort.Slice(changes.points, func(a int, b int) bool {
-		return changes.points[a].now.id < changes.points[b].now.id
+	slices.SortFunc(changes.points, func(a point_change, b point_change) int {
+		return cmp.Compare(a.now.id, b.now.id)
 	})
 	for id := range log.unsaved_homes {
 		changes.homes = append(changes.homes, home_change{was: log.saved_homes[id], now: log.homes[id]})
 	}
-	sort.Slice(changes.homes, func(a int, b int) bool {
-		return home_change_id(changes.homes[a]) < home_change_id(changes.homes[b])
+	slices.SortFunc(changes.homes, func(a home_change, b home_change) int {
+		return cmp.Compare(home_change_id(a), home_change_id(b))
 	})
 	return changes
 }
@@ -412,7 +412,9 @@ func (log *edit_log) added_points(device_id string) []trkpt {
 			found = append(found, point)
 		}
 	}
-	sort.Slice(found, func(a int, b int) bool { return found[a].time < found[b].time })
+	slices.SortFunc(found, func(a trkpt, b trkpt) int {
+		return cmp.Compare(a.time, b.time)
+	})
 	return found
 }
 

@@ -1,10 +1,11 @@
 package main
 
 import (
+	"cmp"
 	"image"
 	"image/color"
 	"math"
-	"sort"
+	"slices"
 	"time"
 
 	"gioui.org/f32"
@@ -458,8 +459,8 @@ func (view *map_view) visible_tiles() []placed_tile {
 	distance := func(placed placed_tile) float64 {
 		return math.Hypot(float64(placed.column)-center_x, float64(placed.key.y)-center_y)
 	}
-	sort.SliceStable(visible, func(a int, b int) bool {
-		return distance(visible[a]) < distance(visible[b])
+	slices.SortStableFunc(visible, func(a placed_tile, b placed_tile) int {
+		return cmp.Compare(distance(a), distance(b))
 	})
 	return visible
 }

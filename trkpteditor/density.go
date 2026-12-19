@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"log"
@@ -133,7 +134,9 @@ func merge_counts(counts []density_count, adjustments map[int64]int32) []density
 			merged = append(merged, density_count{number: number, count: adjustment})
 		}
 	}
-	sort.Slice(merged, func(a int, b int) bool { return merged[a].number < merged[b].number })
+	slices.SortFunc(merged, func(a density_count, b density_count) int {
+		return cmp.Compare(a.number, b.number)
+	})
 	return merged
 }
 
@@ -373,6 +376,8 @@ func (snapshot density_snapshot) days(location *time.Location, hidden map[string
 	for _, summary := range found {
 		days = append(days, *summary)
 	}
-	sort.Slice(days, func(a int, b int) bool { return days[b].day.before(days[a].day) })
+	slices.SortFunc(days, func(a day_summary, b day_summary) int {
+		return b.day.compare(a.day)
+	})
 	return days
 }

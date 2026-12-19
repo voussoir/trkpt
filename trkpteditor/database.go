@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -8,7 +9,6 @@ import (
 	"net/url"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strings"
 
 	_ "modernc.org/sqlite"
@@ -550,11 +550,10 @@ func select_homepoints(ctx context.Context, connection *sql.DB) ([]homepoint, er
 
 // sort_homepoints uses the same order as select_homepoints.
 func sort_homepoints(homepoints []homepoint) {
-	sort.Slice(homepoints, func(a int, b int) bool {
-		left, right := strings.ToLower(homepoints[a].name), strings.ToLower(homepoints[b].name)
-		if left != right {
-			return left < right
-		}
-		return homepoints[a].id < homepoints[b].id
+	slices.SortFunc(homepoints, func(a homepoint, b homepoint) int {
+		return cmp.Or(
+			cmp.Compare(strings.ToLower(a.name), strings.ToLower(b.name)),
+			cmp.Compare(a.id, b.id),
+		)
 	})
 }
